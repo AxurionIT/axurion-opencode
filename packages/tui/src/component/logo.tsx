@@ -5,7 +5,66 @@ import { useTheme } from "../context/theme"
 import { tint } from "../theme/color"
 import { go, logo } from "../logo"
 
-export function Logo() {
+// Braille art generated from the Axurion SVG. Change 44 to 36 to prefer the smaller mark.
+const axurionPreferredWidth: number = 44
+const axurion = [
+  {
+    width: 44,
+    lines: [
+      "                ⢀⣼⡄",
+      "               ⢀⣾⣿⣿⣄",
+      "              ⢠⣾⣿⣿⣿⣿⣆",
+      "             ⢠⣿⣿⣿⣿⣿⣿⣿⣦",
+      "            ⣠⣿⣿⣿⣿⣿⣿⣿⣿⣿⣧                ⢀⣠⠴⠊",
+      "           ⣰⣿⣿⣿⣿⣿⡿⣿⣿⣿⣿⣿⣧⡀         ⢀⣀⣤⣶⡿⠛⠁",
+      "          ⣴⣿⣿⣿⣿⣿⡟ ⠹⣿⣿⣿⣿⣿⡷    ⣀⣠⣤⣶⣾⣿⡿⠟⠁",
+      "         ⣼⣿⣿⣿⣿⣿⠏   ⠙⠟⠋⠉⢀⣀⣤⣴⣾⣿⣿⣿⣿⡿⠛⠁",
+      "       ⢀⣾⣿⣿⣿⣿⣿⠏   ⢀⣠⣤⣶⣿⣿⣿⣿⣿⣿⣿⠟⠋⠁",
+      "      ⢀⣾⣿⣿⣿⠿⠛⠁⣀⣤⣶⣾⣿⣿⣿⣿⣿⣿⣿⠿⠛⢉⡀",
+      "     ⢠⣾⡿⠟⠋⢀⣠⣶⣿⣿⣿⣿⣿⣿⣿⣿⠿⠛⠉⣠⣴⣾⣿⣿⡄",
+      "    ⢠⠟⠋⢀⣠⣶⣿⣿⣿⣿⣿⣿⡿⠟⠛⠉   ⠻⣿⣿⣿⣿⣿⣿⣄",
+      "     ⣀⣴⣿⣿⣿⣿⣿⡿⠟⠋⠁        ⠙⠿⣿⣿⣿⣿⣿⣆",
+      "   ⣠⣾⣿⣿⣿⠿⠛⠋⠁               ⠉⠙⠻⢿⣿⣆",
+      " ⢀⣴⣿⠿⠛⠉                        ⠈⠉⠃",
+      "⠠⠟⠋",
+    ].map((line) => line.padEnd(44)),
+  },
+  {
+    width: 36,
+    lines: [
+      "             ⢀⣶⡀",
+      "            ⢠⣿⣿⣿⡄",
+      "           ⣠⣿⣿⣿⣿⣿⡄",
+      "          ⣰⣿⣿⣿⣿⣿⣿⣿⣆             ⢀⣠⠔",
+      "         ⣴⣿⣿⣿⣿⢿⣿⣿⣿⣿⣆        ⣀⣤⣴⠾⠋",
+      "        ⣼⣿⣿⣿⣿⠏ ⠻⣿⣿⡿⠿⠂ ⣀⣠⣤⣶⣾⣿⠿⠋⠁",
+      "      ⢀⣾⣿⣿⣿⣿⠃   ⢉⣀⣤⣴⣶⣿⣿⣿⣿⠟⠋⠁",
+      "     ⢀⣾⣿⣿⡿⠟⠃⣀⣤⣴⣾⣿⣿⣿⣿⣿⠿⠛⠉",
+      "    ⢠⣿⠿⠛⢁⣠⣶⣿⣿⣿⣿⣿⣿⠿⠛⢉⣠⣶⣿⣷⡀",
+      "   ⠠⠛⢁⣠⣾⣿⣿⣿⣿⡿⠟⠛⠉   ⢻⣿⣿⣿⣿⣷⡀",
+      "   ⢀⣴⣿⣿⣿⡿⠟⠋⠁        ⠉⠛⠿⣿⣿⣷⡄",
+      " ⢀⣴⣿⡿⠟⠋⠁                ⠈⠙⠻⠄",
+      "⠠⠟⠋⠁",
+    ].map((line) => line.padEnd(36)),
+  },
+  {
+    width: 24,
+    lines: [
+      "        ⢀⣼⡄",
+      "       ⢀⣾⣿⣿⡄",
+      "      ⢀⣾⣿⣿⣿⣿⣄        ⣀⠤",
+      "     ⢠⣿⣿⣿⠋⢿⣿⣿⡆  ⣀⣤⣴⡾⠛⠁",
+      "    ⢠⣿⣿⣿⠃ ⢈⣉⣤⣶⣾⣿⠿⠛⠁",
+      "   ⣠⣿⠿⢋⣡⣴⣾⣿⣿⡿⠟⣋⣄",
+      "  ⠰⢋⣠⣾⣿⣿⡿⠟⠋⠁⠐⣿⣿⣿⣆",
+      " ⢀⣴⣿⠿⠛⠉      ⠈⠉⠛⠿⣧",
+      "⠠⠟⠋",
+    ].map((line) => line.padEnd(24)),
+  },
+  { width: 12, lines: ["    ⣼⣆", "  ⢀⣾⡟⠿⠆⣀⣠⠤⠒", " ⠠⢟⣫⣴⠾⢛⣭⡀", "⠠⠞⠋⠉  ⠈⠉⠓"].map((line) => line.padEnd(12)) },
+]
+
+export function Logo(props: { axurion?: boolean }) {
   const theme = useTheme()
   const dimensions = useTerminalDimensions()
 
@@ -51,7 +110,22 @@ export function Logo() {
 
   return (
     <box>
-      {dimensions().height < 12 ? null : dimensions().width < 22 ? (
+      {props.axurion ? (
+        <For
+          each={
+            axurion.find(
+              (mark) =>
+                mark.width <= axurionPreferredWidth &&
+                mark.width <= dimensions().width - (dimensions().width < 44 ? 2 : 4) &&
+                mark.lines.length + 10 <= dimensions().height,
+            )?.lines ?? []
+          }
+        >
+          {(line) => (
+            <box flexDirection="row">{renderLine(line, tint(theme.background.base, theme.text.base, 0.2), false)}</box>
+          )}
+        </For>
+      ) : dimensions().height < 12 ? null : dimensions().width < 22 ? (
         <For each={go.right.slice(1)}>
           {(line) => <box flexDirection="row">{renderLine(line, theme.text.base, true)}</box>}
         </For>
