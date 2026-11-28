@@ -23,6 +23,7 @@ import { Bus } from "@opencode/core/bus"
 import { ID, type Payload } from "@opencode/schema/event"
 import { Form } from "@opencode/core/form"
 import { Integration } from "@opencode/core/integration"
+import { EnvironmentHost } from "@opencode/core/environment/host"
 import { Environment } from "@opencode/core/environment/index"
 import { App } from "@opencode/core/app"
 import { Flag } from "@opencode/core/flag"
@@ -354,7 +355,9 @@ function resourceServer(
   )
 }
 
-const poolLayer = McpPool.layer.pipe(Layer.provide(LayerNode.compile(CrossSpawnSpawner.node)))
+const poolLayer = McpPool.layer.pipe(
+  Layer.provide(LayerNode.compile(LayerNode.group([EnvironmentHost.node, CrossSpawnSpawner.node]))),
+)
 
 function resourceMcpLayer(
   server: string | typeof ConfigMCP.Server.Type,
@@ -777,6 +780,7 @@ test("reports a local MCP server as failed when the location has no execution pl
     Environment.Service.of({
       id: Environment.localID,
       local: false,
+      available: false,
       path,
       files: Environment.makeFiles(driver),
       spawner: EnvironmentUnavailable.spawner,
@@ -915,6 +919,7 @@ test("closes a stdio process that finishes spawning after close", async () => {
     Environment.Service.of({
       id: Environment.localID,
       local: true,
+      available: true,
       path,
       files: Environment.makeFiles(driver),
       spawner: ChildProcessSpawner.make(() =>
@@ -3457,16 +3462,19 @@ describe("MCP pool", () => {
     Layer.build(
       McpPool.layer.pipe(
         Layer.provide(
-          Layer.effect(
-            ChildProcessSpawner.ChildProcessSpawner,
-            Effect.gen(function* () {
-              const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-              return ChildProcessSpawner.make((command) => {
-                spawns.push(command)
-                return spawner.spawn(command)
-              })
-            }),
-          ).pipe(Layer.provide(LayerNode.compile(CrossSpawnSpawner.node))),
+          Layer.merge(
+            LayerNode.compile(EnvironmentHost.node),
+            Layer.effect(
+              ChildProcessSpawner.ChildProcessSpawner,
+              Effect.gen(function* () {
+                const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+                return ChildProcessSpawner.make((command) => {
+                  spawns.push(command)
+                  return spawner.spawn(command)
+                })
+              }),
+            ).pipe(Layer.provide(LayerNode.compile(CrossSpawnSpawner.node))),
+          ),
         ),
       ),
     ).pipe(Effect.map((context) => Context.get(context, McpPool.Service)))
