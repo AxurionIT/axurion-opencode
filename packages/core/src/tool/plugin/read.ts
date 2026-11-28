@@ -5,6 +5,7 @@ import { dirname, extname, isAbsolute, join, relative } from "path"
 import { ToolFailure } from "@opencode/ai/effect"
 import { Effect, Schema } from "effect"
 import { FSUtil } from "@opencode/util/fs-util"
+import { CodeModeTool } from "../../codemode/tool.js"
 import { Flag } from "../../flag.js"
 import { FileAccess } from "../../file-access.js"
 import { InstructionDiscovery } from "../../instruction-discovery.js"
@@ -34,6 +35,7 @@ const description = (codemode: boolean) =>
         "Read a file or directory: text, images, and PDFs.",
         "An image or PDF is attached to the execute result even if the program doesn't return it.",
         `A call returns one page, at most ${ReadToolFileSystem.MAX_READ_LINES} lines or ${ReadToolFileSystem.MAX_READ_BYTES / 1024} KB, and \`next\` is where the following page starts.`,
+        "Use `Bun.file` to read files without these limits.",
       ].join(" ")
     : [
         "Read the contents of a file or directory. Supports text files, images, and PDFs.",
@@ -188,10 +190,24 @@ export const Plugin = {
               )
               return { output: result.content, path: result.path }
             }).pipe(
+              // A script gets exact file text, so a line too large for a page fails its read instead.
+              Effect.tap((result) =>
+                Effect.gen(function* () {
+                  if (result.output.type !== "text" || result.output.oversized === undefined || !context.codemode)
+                    return
+                  if ((yield* CodeModeTool.Parent) === undefined) return
+                  return yield* new ToolFailure({ message: oversizedMessage(result.output, result.output.oversized) })
+                }),
+              ),
               Effect.map((result) => ({
                 output: toOutput(result.output),
                 content: toModelContent(result.path, input.offset, result.output),
-                metadata: { truncated: result.output.type !== "media" && result.output.next !== undefined },
+                metadata: {
+                  truncated:
+                    result.output.type !== "media" &&
+                    (result.output.next !== undefined ||
+                      (result.output.type === "text" && result.output.oversized !== undefined)),
+                },
               })),
               Effect.mapError((error) => {
                 if (error instanceof ToolFailure) return error
@@ -362,8 +378,26 @@ const toOutput = (
 ): ReadToolFileSystem.Output => {
   if (output.type === "media") return { type: output.type, uri: output.uri, mime: output.mime, name: output.name }
   if (output.type === "directory") return output
-  const { lineCount: _, ...text } = output
+  const { lineCount: _, oversized: __, ...text } = output
   return text
+}
+
+const formatSize = (bytes: number) =>
+  bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`
+
+const oversizedMessage = (page: ReadToolFileSystem.TextPage, oversized: ReadToolFileSystem.OversizedLine) => {
+  const size = `${formatSize(oversized.bytes)}, more than the ${formatSize(ReadToolFileSystem.MAX_READ_BYTES)} one read returns`
+  if (page.lineCount === 0)
+    return (
+      `Line ${oversized.line} is ${size}, so it isn't shown.` +
+      (page.next === undefined ? "" : ` Continue reading with offset: ${page.next}.`)
+    )
+  const last = page.offset + page.lineCount - 1
+  const range = page.offset === 1 ? `limit: ${page.lineCount}` : `offset: ${page.offset}, limit: ${page.lineCount}`
+  return (
+    `Lines ${page.offset}-${last} fit in one read; line ${oversized.line} is ${size}. Read lines ${page.offset}-${last} with ${range}` +
+    (page.next === undefined ? "." : `, or continue at offset: ${page.next}.`)
+  )
 }
 
 export const toModelContent = (
@@ -398,14 +432,21 @@ export const toModelContent = (
   // Whole-file content keeps its final newline and a selected trailing blank line is an empty last
   // line, so the line count decides which pieces are lines.
   const lines = output.lineCount === 0 ? [] : output.content.split("\n").slice(0, output.lineCount)
+  // A line too large for the page follows its lines.
+  const shown = lines.length + (output.oversized ? 1 : 0)
+  const total = start + shown - 1
   // A page that starts before the requested offset is the file's tail, returned for an offset past the end.
-  const total = start + lines.length - 1
   const pastEnd = offset !== undefined && start < offset
   const content = [
-    (lines.length === 0 ? `Read file ${path}, 0 lines` : `Read file ${path}, lines ${start}-${total}`) +
+    (shown === 0 ? `Read file ${path}, 0 lines` : `Read file ${path}, lines ${start}-${total}`) +
       (pastEnd ? ` (offset ${offset} is past the end; the file has ${total} ${total === 1 ? "line" : "lines"})` : ""),
   ]
   lines.forEach((line, index) => content.push(`${start + index}: ${line}`))
+  if (output.oversized)
+    content.push(
+      `${output.oversized.line}: [line ${output.oversized.line} is ${formatSize(output.oversized.bytes)}; only its first ${ReadToolFileSystem.EXCERPT_CHARS.toLocaleString("en-US")} characters are shown below]`,
+      output.oversized.excerpt,
+    )
   if (output.next !== undefined) content.push(`[Output truncated. Continue reading with offset: ${output.next}]`)
   return content.join("\n")
 }

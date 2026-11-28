@@ -21,6 +21,7 @@ import { hostEnvironmentLayer } from "./fixture/environment"
 import { location } from "./fixture/location"
 import { withTempDir } from "./fixture/tmpdir"
 import { Tool } from "@opencode/core/tool"
+import { CodeModeTool } from "@opencode/core/codemode/tool"
 import { ReadTool } from "@opencode/core/tool/plugin/read"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { SessionInstructions } from "@opencode/core/session/instructions"
@@ -235,11 +236,41 @@ describe("ReadTool", () => {
         signature: expect.not.stringContaining("lineCount"),
       })
       expect(inCodeMode.codeModeCatalog?.tools[0]?.description).toBe(
-        "Read a file or directory: text, images, and PDFs. An image or PDF is attached to the execute result even if the program doesn't return it. A call returns one page, at most 2000 lines or 50 KB, and `next` is where the following page starts.",
+        "Read a file or directory: text, images, and PDFs. An image or PDF is attached to the execute result even if the program doesn't return it. A call returns one page, at most 2000 lines or 50 KB, and `next` is where the following page starts. Use `Bun.file` to read files without these limits.",
       )
       const demoted = yield* registry.snapshot(undefined, { tools: { direct: new Set(["read"]) } })
       expect(demoted.definitions.map((tool) => tool.name)).toEqual(["read", "execute"])
       expect(demoted.definitions[0]?.description).toContain("Each text line is prefixed by its 1-based line number")
+
+      // A script gets exact file text, so a line too large for a page fails its read. A direct call shows an excerpt.
+      yield* seed(path.join(process.cwd(), "wide.txt"), `one\ntwo\n${"x".repeat(60 * 1024)}\nfour\n`)
+      const call = (id: string, input: { path: string; offset?: number }) =>
+        executeTool(registry, { sessionID, ...toolIdentity, call: { type: "tool-call", id, name: "read", input } })
+      const direct = yield* call("call-wide", { path: "wide.txt" })
+      expect(direct.status === "completed" && direct.content).toEqual([
+        {
+          type: "text",
+          text: [
+            "Read file wide.txt, lines 1-3",
+            "1: one",
+            "2: two",
+            "3: [line 3 is 60 KB; only its first 2,000 characters are shown below]",
+            "x".repeat(2_000),
+            "[Output truncated. Continue reading with offset: 4]",
+          ].join("\n"),
+        },
+      ])
+      const script = (id: string, input: { path: string; offset?: number }) =>
+        call(id, input).pipe(
+          Effect.provideService(CodeModeTool.Parent, Tool.CallID.make("call-script")),
+          Effect.map((result) => result.error?.message),
+        )
+      expect(yield* script("call-wide-script", { path: "wide.txt" })).toBe(
+        "Lines 1-2 fit in one read; line 3 is 60 KB, more than the 50 KB one read returns. Read lines 1-2 with limit: 2, or continue at offset: 4.",
+      )
+      expect(yield* script("call-wide-line", { path: "wide.txt", offset: 3 })).toBe(
+        "Line 3 is 60 KB, more than the 50 KB one read returns, so it isn't shown. Continue reading with offset: 4.",
+      )
     }),
   )
 

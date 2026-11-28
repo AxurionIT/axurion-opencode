@@ -15,10 +15,11 @@ export const MAX_MEDIA_INGEST_BYTES = 20 * 1024 * 1024
 const FIRST_CHUNK = 256 * 1024
 const MAX_SCAN_CHUNK = 4 * 1024 * 1024
 const TAIL_LINES = 100
-const MAX_LINE_LENGTH = 2_000
-// Enough UTF-8 bytes for the clamped prefix, including a BOM and a partial code point at the end.
-const LINE_BYTES = 4 * (MAX_LINE_LENGTH + 1)
-const MAX_LINE_SUFFIX = `... (line truncated to ${MAX_LINE_LENGTH} chars)`
+// Decoding drops at most a BOM and a carriage return, so a line with more bytes can't fit a page.
+const MAX_LINE_BYTES = MAX_READ_BYTES + 4
+export const EXCERPT_CHARS = 2_000
+// Enough UTF-8 bytes for the excerpt, including a BOM and a partial code point at the end.
+const EXCERPT_BYTES = 4 * (EXCERPT_CHARS + 1)
 export const MEDIA_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"])
 
 export class BinaryFileError extends Schema.TaggedError<BinaryFileError>()("ReadTool.BinaryFileError", {
@@ -82,7 +83,9 @@ export const TextContent = Schema.Struct({
 }).annotate({ identifier: "ReadTool.TextContent" })
 export type TextContent = typeof TextContent.Type
 // The line count stays out of the tool output, which reads like a file length; formatting needs it to place a trailing newline.
-export type TextPage = TextContent & { readonly lineCount: number }
+// A line too large for any page also stays out of it: the page ends with it, and formatting shows its size and first characters.
+export type TextPage = TextContent & { readonly lineCount: number; readonly oversized?: OversizedLine }
+export type OversizedLine = { readonly line: number; readonly bytes: number; readonly excerpt: string }
 
 export const DirectoryContent = Schema.Struct({
   type: Schema.Literal("directory"),
@@ -147,14 +150,12 @@ export const read = Effect.fn("ReadTool.read")(function* (
   const paged = first.info.size > MAX_READ_BYTES || page.offset !== undefined || page.limit !== undefined
   if (!paged) {
     if (first.bytes.includes(0)) return yield* new BinaryFileError({ resource })
-    const lines = new TextDecoder().decode(first.bytes).split("\n")
+    const content = new TextDecoder().decode(first.bytes)
+    const lines = content.split("\n")
     // A final separator ends the last physical line; keep it in whole-file content.
     const count = lines.at(-1) === "" ? lines.length - 1 : lines.length
-    if (count <= MAX_READ_LINES) {
-      const content = lines.map(clampLine).join("\n")
-      if (Buffer.byteLength(content) <= MAX_READ_BYTES)
-        return { type: "text" as const, content, offset: 1, lineCount: count }
-    }
+    if (count <= MAX_READ_LINES && Buffer.byteLength(content) <= MAX_READ_BYTES)
+      return { type: "text" as const, content, offset: 1, lineCount: count }
   }
 
   return yield* textPage(files, input, resource, first, page)
@@ -192,6 +193,7 @@ const textPage = Effect.fnUntraced(function* (
   let consumed = 0
   let next: number | undefined
   let firstNul = Infinity
+  let oversized: OversizedLine | undefined
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true })
 
   const range = (offset: number, length: number) => readFile(files, input, resource, { offset, length })
@@ -210,7 +212,30 @@ const textPage = Effect.fnUntraced(function* (
     return result.subarray(0, filled)
   })
 
-  // Select complete lines in this chunk. Only a split line's displayable prefix ever needs a separate read.
+  // Decodes bytes from a line's start, which may be in an earlier chunk than the one ending it.
+  const decode = Effect.fnUntraced(function* (
+    point: Checkpoint,
+    chunk: Uint8Array,
+    start: number,
+    length: number,
+    line: number,
+  ) {
+    const bytes =
+      start >= point.byte
+        ? chunk.subarray(start - point.byte, start - point.byte + length)
+        : start + length <= first.bytes.length
+          ? first.bytes.subarray(start, start + length)
+          : yield* reread(start, length)
+    const text = decoder.decode(bytes)
+    // Single-chunk pages decode from byte zero. Streamed pages decode from the selected line,
+    // except a past-end tail, whose embedded BOM remains content.
+    return text.startsWith("\uFEFF") &&
+      (start === 0 || (!tail && line === from && first.bytes.length < first.info.size))
+      ? text.slice(1)
+      : text
+  })
+
+  // Select complete lines in this chunk. Only a line that began in an earlier chunk needs a separate read.
   const collect = Effect.fnUntraced(function* (point: Checkpoint, chunk: Uint8Array) {
     let start = point.start
     let local = Math.max(0, start - point.byte)
@@ -226,22 +251,27 @@ const textPage = Effect.fnUntraced(function* (
       }
       const lf = chunk.indexOf(10, local)
       const end = point.byte + (lf < 0 ? chunk.length : lf)
-      const length = Math.min(LINE_BYTES, end - start)
-      const bytes =
-        start >= point.byte
-          ? chunk.subarray(start - point.byte, start - point.byte + length)
-          : start + length <= first.bytes.length
-            ? first.bytes.subarray(start, start + length)
-            : yield* reread(start, length)
-      let text = decoder.decode(bytes)
-      // Single-chunk pages decode from byte zero. Streamed pages decode from the selected line,
-      // except a past-end tail, whose embedded BOM remains content.
-      if (
-        text.startsWith("\uFEFF") &&
-        (start === 0 || (!tail && line === from && first.bytes.length < first.info.size))
-      )
-        text = text.slice(1)
-      text = clampLine(text.endsWith("\r") ? text.slice(0, -1) : text)
+      const decoded = end - start > MAX_LINE_BYTES ? undefined : yield* decode(point, chunk, start, end - start, line)
+      const text = decoded?.endsWith("\r") ? decoded.slice(0, -1) : decoded
+      if (text === undefined || Buffer.byteLength(text) > MAX_READ_BYTES) {
+        consumed = end + Number(lf >= 0)
+        // A page ends with a line too large for any page. A tail keeps only the lines after it.
+        if (tail && consumed < first.info.size) {
+          entries.length = 0
+          size = 0
+          from = line + 1
+          local = lf + 1
+          start = end + 1
+          continue
+        }
+        oversized = {
+          line,
+          bytes: end - start,
+          excerpt: TextBoundary.head(text ?? (yield* decode(point, chunk, start, EXCERPT_BYTES, line)), EXCERPT_CHARS),
+        }
+        if (consumed < first.info.size) next = line + 1
+        return
+      }
       const cost = Buffer.byteLength(text) + (entries.length > 0 ? 1 : 0)
       if (!tail && size + cost > MAX_READ_BYTES) {
         next = line
@@ -325,6 +355,7 @@ const textPage = Effect.fnUntraced(function* (
     offset: from,
     lineCount: entries.length,
     ...(next === undefined ? {} : { next }),
+    ...(oversized === undefined ? {} : { oversized }),
   }
 })
 
@@ -345,6 +376,3 @@ const list = (items: ReadonlyArray<Environment.DirEntry>, page: PageInput, sep =
     ...(offset - 1 + selected.length < visible.length ? { next: offset + selected.length } : {}),
   }
 }
-
-const clampLine = (line: string) =>
-  line.length <= MAX_LINE_LENGTH ? line : TextBoundary.head(line, MAX_LINE_LENGTH) + MAX_LINE_SUFFIX
