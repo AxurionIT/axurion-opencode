@@ -87,6 +87,8 @@ it.effect("the upgrade gives files the old store wrote a row each", () =>
       await fs.mkdir(blobs, { recursive: true })
       await fs.writeFile(path.join(blobs, id), png)
       await fs.writeFile(path.join(blobs, "notes.txt"), "not a blob")
+      // A directory named like a blob can't be read as one; it is skipped.
+      await fs.mkdir(path.join(blobs, BlobStore.ID.create()))
     })
     yield* Effect.gen(function* () {
       const db = (yield* Database.Service).db
