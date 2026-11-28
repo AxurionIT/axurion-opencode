@@ -15,12 +15,13 @@ export interface Source {
 /** Image and WebM headers sit at the start; a JPEG's EXIF can push its size past a few KB. */
 const HEAD = 256 * 1024
 /** An MP4's `moov` holds the sample tables too, so it grows with the length of the video. */
-const MOVIE = 16 * 1024 * 1024
+const BOX = 16 * 1024 * 1024
 
 /** Reads the facts it knows for the type, and none for a type it doesn't know or bytes it can't parse. */
 export const probe = (mime: string, source: Source): Effect.Effect<Facts> =>
   Effect.gen(function* () {
-    if (mime === "video/mp4" || mime === "video/quicktime") return yield* mp4(source)
+    if (mime === "video/mp4" || mime === "video/quicktime") return movie(yield* topBox(source, "moov"))
+    if (mime === "image/heic" || mime === "image/heif" || mime === "image/avif") return still(yield* topBox(source, "meta"))
     if (!(mime.startsWith("image/") || mime === "video/webm")) return {}
     const head = yield* source.read(0, Math.min(source.size, HEAD))
     if (mime === "video/webm") return webm(head)
@@ -87,26 +88,49 @@ function exifOrientation(data: DataView, tiff: number) {
   return entry === undefined ? 1 : data.getUint16(entry + 8, little)
 }
 
-/** Finds `moov` among the top-level boxes, wherever it is, and reads only that box. */
-const mp4 = Effect.fnUntraced(function* (source: Source) {
+/** Reads one top-level box of an ISO media file, wherever it is, or nothing when it's missing or too big. */
+const topBox = Effect.fnUntraced(function* (source: Source, type: string) {
   let offset = 0
   while (offset + 8 <= source.size) {
     const head = yield* source.read(offset, Math.min(16, source.size - offset))
     const data = view(head)
     const declared = data.getUint32(0)
-    const size =
-      declared === 1 ? Number(data.getBigUint64(8)) : declared === 0 ? source.size - offset : declared
-    if (size < 8) return {}
-    if (ascii(head, 4, 8) === "moov") {
-      if (size > MOVIE) return {}
-      return movie(yield* source.read(offset, Math.min(size, source.size - offset)))
-    }
+    const size = declared === 1 ? Number(data.getBigUint64(8)) : declared === 0 ? source.size - offset : declared
+    if (size < 8) return undefined
+    if (ascii(head, 4, 8) === type)
+      return size > BOX ? undefined : yield* source.read(offset, Math.min(size, source.size - offset))
     offset += size
   }
-  return {}
+  return undefined
 })
 
-function movie(bytes: Uint8Array): Facts {
+/**
+ * HEIC and AVIF keep each image's size as an `ispe` property in `meta > iprp > ipco`, and a quarter turn as `irot`.
+ * The largest is the main image; the others are thumbnails or tiles.
+ */
+function still(bytes: Uint8Array | undefined): Facts {
+  if (bytes === undefined) return {}
+  const data = view(bytes)
+  const properties = boxes(data, 12, bytes.length)
+    .filter((box) => box.type === "iprp")
+    .flatMap((iprp) => boxes(data, iprp.start, iprp.end))
+    .filter((box) => box.type === "ipco")
+    .flatMap((ipco) => boxes(data, ipco.start, ipco.end))
+  const size = properties
+    .filter((box) => box.type === "ispe")
+    .map((box) => ({ width: data.getUint32(box.start + 4), height: data.getUint32(box.start + 8) }))
+    .reduce<{ width: number; height: number } | undefined>(
+      (largest, item) => (largest && largest.width * largest.height >= item.width * item.height ? largest : item),
+      undefined,
+    )
+  if (size === undefined) return {}
+  const rotation = properties.find((box) => box.type === "irot")
+  const quarter = rotation !== undefined && (data.getUint8(rotation.start) & 1) === 1
+  return quarter ? sized(size.height, size.width) : sized(size.width, size.height)
+}
+
+function movie(bytes: Uint8Array | undefined): Facts {
+  if (bytes === undefined) return {}
   const data = view(bytes)
   const top = boxes(data, 8, bytes.length)
   const header = top.find((box) => box.type === "mvhd")

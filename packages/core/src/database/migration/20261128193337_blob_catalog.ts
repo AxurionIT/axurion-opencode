@@ -1,5 +1,14 @@
-import { Effect } from "effect"
+import { open, readdir, stat } from "node:fs/promises"
+import path from "node:path"
+import { sql } from "drizzle-orm"
+import { Effect, Schema } from "effect"
+import { Media } from "@opencode/ai/effect"
+import { BlobStore } from "@opencode/schema/blob-store"
+import { Global } from "@opencode/util/global"
+import { probe } from "../../blob-store/probe.js"
 import type { DatabaseMigration } from "../migration.js"
+
+const isID = Schema.is(BlobStore.ID)
 
 const migration: DatabaseMigration.Migration = {
   id: "20261128193337_blob_catalog",
@@ -32,8 +41,42 @@ const migration: DatabaseMigration.Migration = {
       yield* tx.run(
         `CREATE INDEX \`blob_v2_session_idx\` ON \`blob_v2\` (\`session_id\`,\`time_created\`) WHERE "blob_v2"."session_id" is not null;`,
       )
+      yield* adoptLegacyBlobs(tx, path.join((yield* Global.Service).data, "blobs"))
     })
   },
 }
 
 export default migration
+
+/**
+ * The store before `blob_v2` kept each blob as a file named by its ID, with no row. Gives each one a row, so videos
+ * generated before the upgrade stay readable; their type and facts are read from the file as on a new write.
+ */
+export function adoptLegacyBlobs(tx: Parameters<DatabaseMigration.Migration["up"]>[0], directory: string) {
+  return Effect.gen(function* () {
+    const names = yield* Effect.promise(() => readdir(directory).catch(() => [] as string[]))
+    yield* Effect.forEach(names.filter(isID), (id) =>
+      Effect.acquireUseRelease(
+        Effect.promise(() => open(path.join(directory, id))),
+        (handle) =>
+          Effect.gen(function* () {
+            const info = yield* Effect.promise(() => stat(path.join(directory, id)))
+            const read = (offset: number, length: number) =>
+              Effect.promise(async () => {
+                const buffer = Buffer.alloc(length)
+                return buffer.subarray(0, (await handle.read(buffer, 0, length, offset)).bytesRead)
+              })
+            const size = Number(info.size)
+            const mime = Media.detectMediaType(yield* read(0, 64)) ?? "application/octet-stream"
+            const facts = yield* probe(mime, { size, read })
+            const time = Math.round(info.mtimeMs)
+            yield* tx.run(
+              sql`INSERT OR IGNORE INTO blob_v2 (id, mime, bytes, width, height, duration_ms, time_created, time_updated)
+                VALUES (${id}, ${mime}, ${size}, ${facts.width ?? null}, ${facts.height ?? null}, ${facts.durationMs ?? null}, ${time}, ${time})`,
+            )
+          }),
+        (handle) => Effect.promise(() => handle.close()),
+      ),
+    )
+  })
+}

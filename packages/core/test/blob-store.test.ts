@@ -5,13 +5,15 @@ import { Effect, Exit, Stream } from "effect"
 import { BlobStore } from "@opencode/core/blob-store"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { SessionSchema } from "@opencode/core/session/schema"
+import { Database } from "@opencode/core/database/database"
+import { adoptLegacyBlobs } from "../src/database/migration/20261128193337_blob_catalog"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Global } from "@opencode/util/global"
 import { tmpdirScoped } from "./fixture/tmpdir"
 import { it } from "./lib/effect"
 
 const app = (dir: string) =>
-  AppNodeBuilder.build(LayerNode.group([BlobStore.node]), [
+  AppNodeBuilder.build(LayerNode.group([BlobStore.node, Database.node]), [
     Global.node.replace(Global.layerWith({ data: path.join(dir, "data"), config: path.join(dir, "config") })),
   ])
 
@@ -43,15 +45,22 @@ it.effect("keeps small blobs in SQLite and large ones on disk, with what their b
       expect(yield* text(yield* blobs.content(image.id, { offset: 8, length: 4 }))).toEqual(Buffer.from(png.subarray(8, 12)))
       expect((yield* text(yield* blobs.content(big.id))).equals(Buffer.from(large))).toBe(true)
 
-      expect((yield* blobs.list({ sessionID })).map((blob) => blob.id)).toEqual([image.id])
-      expect((yield* blobs.list()).map((blob) => blob.id)).toEqual([big.id, image.id])
+      expect((yield* blobs.list({ sessionID })).data.map((blob) => blob.id)).toEqual([image.id])
+      const first = yield* blobs.list({ limit: 1 })
+      expect(first.data.map((blob) => blob.id)).toEqual([big.id])
+      const second = yield* blobs.list({ cursor: first.cursor.next })
+      expect(second.data.map((blob) => blob.id)).toEqual([image.id])
+      expect((yield* blobs.list({ cursor: second.cursor.previous })).data.map((blob) => blob.id)).toEqual([big.id])
 
       const updated = yield* blobs.update(image.id, { metadata: { starred: true } })
       expect(updated).toMatchObject({ name: "dot.png", metadata: { starred: true }, width: 3 })
 
+      // A large blob whose file is gone reads as missing.
+      yield* Effect.promise(() => fs.rename(path.join(dir, "data", BlobStore.DIRECTORY, big.id), path.join(dir, "moved")))
+      expect(Exit.isFailure(yield* Effect.exit(blobs.content(big.id)))).toBe(true)
+
       yield* blobs.remove(big.id)
       expect(Exit.isFailure(yield* Effect.exit(blobs.get(big.id)))).toBe(true)
-      expect(yield* Effect.promise(() => fs.readdir(path.join(dir, "data", BlobStore.DIRECTORY)))).toEqual([])
     }).pipe(Effect.provide(app(dir)))
   }),
 )
@@ -63,8 +72,29 @@ it.effect("a failed write leaves no blob", () =>
       const blobs = yield* BlobStore.Service
       const stream = Stream.make(new Uint8Array(BlobStore.INLINE + 1)).pipe(Stream.concat(Stream.fail("broken")))
       expect(Exit.isFailure(yield* Effect.exit(blobs.write(stream)))).toBe(true)
-      expect(yield* blobs.list()).toEqual([])
+      expect((yield* blobs.list()).data).toEqual([])
       expect(yield* Effect.promise(() => fs.readdir(path.join(dir, "data", BlobStore.DIRECTORY)))).toEqual([])
+    }).pipe(Effect.provide(app(dir)))
+  }),
+)
+
+it.effect("the upgrade gives files the old store wrote a row each", () =>
+  Effect.gen(function* () {
+    const dir = (yield* tmpdirScoped("opencode-blob-store-")).path
+    const blobs = path.join(dir, "data", BlobStore.DIRECTORY)
+    const id = BlobStore.ID.create()
+    yield* Effect.promise(async () => {
+      await fs.mkdir(blobs, { recursive: true })
+      await fs.writeFile(path.join(blobs, id), png)
+      await fs.writeFile(path.join(blobs, "notes.txt"), "not a blob")
+    })
+    yield* Effect.gen(function* () {
+      const db = (yield* Database.Service).db
+      yield* db.transaction((tx) => adoptLegacyBlobs(tx, blobs))
+      const store = yield* BlobStore.Service
+      expect(yield* store.get(id)).toMatchObject({ id, mime: "image/png", bytes: 24, width: 3, height: 2 })
+      expect((yield* text(yield* store.content(id))).equals(Buffer.from(png))).toBe(true)
+      expect((yield* store.list()).data.map((blob) => blob.id)).toEqual([id])
     }).pipe(Effect.provide(app(dir)))
   }),
 )

@@ -1,6 +1,7 @@
 export * as BlobStore from "./blob-store.js"
 
-import { Schema } from "effect"
+import { Effect, Result, Schema, SchemaParser } from "effect"
+import { Base64Url } from "effect/encoding"
 import { descending } from "./identifier.js"
 import { statics } from "./schema.js"
 import { SessionID } from "./session-id.js"
@@ -44,3 +45,36 @@ export const Info = Schema.Struct({
   }),
   time: Schema.Struct({ created: Schema.Finite, updated: Schema.Finite }),
 }).annotate({ identifier: "Blob.Info" })
+
+const ListAnchor = Schema.Struct({
+  sessionID: Schema.optional(SessionID),
+  time: Schema.Finite,
+  id: ID,
+  direction: Schema.Literals(["previous", "next"]),
+})
+const ListAnchorJson = Schema.fromJsonString(ListAnchor)
+const encodeListAnchor = Schema.encodeSync(ListAnchorJson)
+const decodeListAnchor = Schema.decodeUnknownEffect(ListAnchorJson)
+
+/** Carries the filter of the request that produced it and the blob the next page starts after. */
+export const ListCursor = Schema.String.pipe(
+  Schema.brand("Blob.ListCursor"),
+  Schema.annotate({
+    identifier: "Blob.ListCursor",
+    description: "Opaque pagination cursor returned as cursor.previous or cursor.next in the previous response.",
+  }),
+  statics((schema) => {
+    const make = SchemaParser.make(schema)
+    return {
+      make: (input: typeof ListAnchor.Type) => make(Base64Url.encode(encodeListAnchor(input))),
+      parse: (input: string) =>
+        Effect.suspend(() => {
+          const result = Base64Url.decodeString(input)
+          return Result.isFailure(result)
+            ? Effect.fail("Invalid cursor" as const)
+            : decodeListAnchor(result.success).pipe(Effect.mapError(() => "Invalid cursor" as const))
+        }),
+    }
+  }),
+)
+export type ListCursor = typeof ListCursor.Type

@@ -2435,17 +2435,43 @@ export type ExperimentalPersistentPtyConnectTokenOperation<E = never> = (
   input: ExperimentalPersistentPtyConnectTokenInput,
 ) => Effect.Effect<ExperimentalPersistentPtyConnectTokenOutput, E>
 
-export type ExperimentalBlobListInput = { readonly sessionID?: Session.ID | undefined }
-export type ExperimentalBlobListOutput = ReadonlyArray<BlobStore.Info>
+export type ExperimentalBlobListInput = {
+  readonly sessionID?: Session.ID | undefined
+  readonly limit?: number | undefined
+  readonly cursor?: BlobStore.ListCursor | undefined
+}
+export type ExperimentalBlobListOutput = {
+  readonly data: ReadonlyArray<BlobStore.Info>
+  readonly cursor: {
+    readonly previous?: BlobStore.ListCursor | undefined
+    readonly next?: BlobStore.ListCursor | undefined
+  }
+}
 export type ExperimentalBlobListOperation<E = never> = (
   input?: ExperimentalBlobListInput,
 ) => Effect.Effect<ExperimentalBlobListOutput, E>
+
+export type ExperimentalBlobCreateInput = {
+  readonly name?: string | undefined
+  readonly sessionID?: Session.ID | undefined
+  readonly payload: globalThis.Uint8Array
+}
+export type ExperimentalBlobCreateOutput = BlobStore.Info
+export type ExperimentalBlobCreateOperation<E = never> = (
+  input: ExperimentalBlobCreateInput,
+) => Effect.Effect<ExperimentalBlobCreateOutput, E>
 
 export type ExperimentalBlobGetInput = { readonly blobID: BlobStore.ID }
 export type ExperimentalBlobGetOutput = BlobStore.Info
 export type ExperimentalBlobGetOperation<E = never> = (
   input: ExperimentalBlobGetInput,
 ) => Effect.Effect<ExperimentalBlobGetOutput, E>
+
+export type ExperimentalBlobContentInput = { readonly blobID: BlobStore.ID }
+export type ExperimentalBlobContentOutput = globalThis.Uint8Array
+export type ExperimentalBlobContentOperation<E = never> = (
+  input: ExperimentalBlobContentInput,
+) => Effect.Effect<ExperimentalBlobContentOutput, E>
 
 export type ExperimentalBlobUpdateInput = {
   readonly blobID: BlobStore.ID
@@ -2780,7 +2806,9 @@ export interface ExperimentalApi<E = never> {
   }
   readonly blob: {
     readonly list: ExperimentalBlobListOperation<E>
+    readonly create: ExperimentalBlobCreateOperation<E>
     readonly get: ExperimentalBlobGetOperation<E>
+    readonly content: ExperimentalBlobContentOperation<E>
     readonly update: ExperimentalBlobUpdateOperation<E>
     readonly remove: ExperimentalBlobRemoveOperation<E>
   }

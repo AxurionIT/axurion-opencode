@@ -132,8 +132,16 @@ it.live("uploads a blob, labels it with a session and edits its metadata", () =>
     const dir = (yield* tmpdirScoped("opencode-blob-route-")).path
     const handler = yield* serve(dir)
     const call = (url: string, init?: RequestInit) => Effect.promise(() => handler(new Request(url, init)))
-    const json = (response: Response) => Effect.promise(() => response.json() as Promise<{ data: any }>)
-    const sessionID = "ses_" + "0".repeat(26)
+    const json = (response: Response) =>
+      Effect.promise(() => response.json() as Promise<{ data: any; cursor: { next?: string } }>)
+    const session = yield* call("http://opencode.local/api/session", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ location: { directory: dir } }),
+    })
+    const sessionID = (yield* json(session)).data.id
+    const unknownSession = yield* call(`${base}/blob?sessionID=ses_${"0".repeat(26)}`, { method: "POST", body: video })
+    expect(unknownSession.status).toBe(404)
 
     const created = yield* call(`${base}/blob?name=clip.mp4&sessionID=${sessionID}`, {
       method: "POST",
@@ -144,7 +152,9 @@ it.live("uploads a blob, labels it with a session and edits its metadata", () =>
     const info = (yield* json(created)).data
     expect(info).toMatchObject({ name: "clip.mp4", sessionID, mime: "video/mp4", bytes: 20 })
 
-    expect((yield* json(yield* call(`${base}/blob?sessionID=${sessionID}`))).data).toEqual([info])
+    const listed = yield* json(yield* call(`${base}/blob?sessionID=${sessionID}`))
+    expect(listed.data).toEqual([info])
+    expect(typeof listed.cursor.next).toBe("string")
     const updated = yield* call(`${base}/blob/${info.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -158,5 +168,24 @@ it.live("uploads a blob, labels it with a session and edits its metadata", () =>
     })
     expect(tooBig.status).toBe(400)
     expect((yield* json(yield* call(`${base}/blob/${info.id}`))).data).toMatchObject({ metadata: { starred: true } })
+  }).pipe(Effect.scoped),
+)
+
+it.live("the blob routes need the blob_catalog flag", () =>
+  Effect.gen(function* () {
+    const dir = (yield* tmpdirScoped("opencode-blob-flag-")).path
+    const handler = yield* ServerFetch.make(
+      {
+        app: { version: "test" },
+        database: { path: path.join(dir, "opencode.db") },
+        config: { directory: dir, project: false, content: JSON.stringify({ experimental: { blob_catalog: false } }) },
+        models: { fetch: false },
+        fs: { filewatcher: false },
+      },
+      { overrides: [Global.node.replace(Global.layerWith({ data: path.join(dir, "data"), config: dir }))] },
+    )
+    const blob = `blob_${"0".repeat(12)}${"A".repeat(14)}`
+    for (const url of [`${base}/blob`, `${base}/blob/${blob}`, `${base}/blob/${blob}/content`])
+      expect((yield* Effect.promise(() => handler(new Request(url)))).status).toBe(403)
   }).pipe(Effect.scoped),
 )

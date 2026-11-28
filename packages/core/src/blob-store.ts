@@ -1,7 +1,7 @@
 export * as BlobStore from "./blob-store.js"
 
 import path from "path"
-import { and, asc, desc, eq } from "drizzle-orm"
+import { and, asc, desc, eq, gt, lt, or } from "drizzle-orm"
 import { Media } from "@opencode/ai/effect"
 import { BlobStore } from "@opencode/schema/blob-store"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
@@ -20,9 +20,15 @@ export type Info = BlobStore.Info
 export const Metadata = BlobStore.Metadata
 export type Metadata = BlobStore.Metadata
 export const METADATA_LIMIT = BlobStore.METADATA_LIMIT
+export const ListCursor = BlobStore.ListCursor
+export type ListCursor = BlobStore.ListCursor
 
 export class NotFoundError extends Schema.TaggedError<NotFoundError>()("BlobStore.NotFoundError", {
   id: Schema.String,
+  message: Schema.String,
+}) {}
+
+export class InvalidCursorError extends Schema.TaggedError<InvalidCursorError>()("BlobStore.InvalidCursorError", {
   message: Schema.String,
 }) {}
 
@@ -34,6 +40,7 @@ export class UnavailableError extends Schema.TaggedError<UnavailableError>()("Bl
 export const DIRECTORY = "blobs"
 /** Blobs up to this size are stored in SQLite, whatever their type. */
 export const INLINE = 1024 * 1024
+const LIST_LIMIT = 50
 
 export interface WriteOptions {
   readonly sessionID?: SessionSchema.ID
@@ -54,8 +61,15 @@ export interface Interface {
     options?: WriteOptions,
   ) => Effect.Effect<Info, E | UnavailableError>
   readonly get: (id: ID) => Effect.Effect<Info, NotFoundError>
-  /** Newest first, one session's blobs or every blob. */
-  readonly list: (input?: { readonly sessionID?: SessionSchema.ID }) => Effect.Effect<readonly Info[]>
+  /** Newest first, one session's blobs or every blob, a page at a time. A cursor carries its filter, so one given with it is ignored. */
+  readonly list: (input?: {
+    readonly sessionID?: SessionSchema.ID
+    readonly limit?: number
+    readonly cursor?: ListCursor
+  }) => Effect.Effect<
+    { readonly data: readonly Info[]; readonly cursor: { readonly previous?: ListCursor; readonly next?: ListCursor } },
+    InvalidCursorError
+  >
   /** The bytes, or the given range of them. */
   readonly content: (id: ID, range?: Range) => Effect.Effect<Stream.Stream<Uint8Array>, NotFoundError>
   /** Replaces the name or metadata given; the bytes and what was read from them never change. */
@@ -86,16 +100,54 @@ const layer = Layer.effect(
       return toInfo(row)
     })
 
-    const list = Effect.fn("BlobStore.list")(function* (input?: { readonly sessionID?: SessionSchema.ID }) {
+    const list = Effect.fn("BlobStore.list")(function* (
+      input: { readonly sessionID?: SessionSchema.ID; readonly limit?: number; readonly cursor?: ListCursor } = {},
+    ) {
+      const anchor =
+        input.cursor === undefined
+          ? undefined
+          : yield* ListCursor.parse(input.cursor).pipe(
+              Effect.mapError(() => new InvalidCursorError({ message: "Invalid cursor" })),
+            )
+      const sessionID = anchor ? anchor.sessionID : input.sessionID
+      // Newest first. IDs sort by age only within one cycle of their clock, so they only break ties of time.
+      const previous = anchor?.direction === "previous"
+      const after =
+        anchor === undefined
+          ? undefined
+          : previous
+            ? or(
+                gt(BlobV2Table.time_created, anchor.time),
+                and(eq(BlobV2Table.time_created, anchor.time), lt(BlobV2Table.id, anchor.id)),
+              )
+            : or(
+                lt(BlobV2Table.time_created, anchor.time),
+                and(eq(BlobV2Table.time_created, anchor.time), gt(BlobV2Table.id, anchor.id)),
+              )
       const rows = yield* db
         .select()
         .from(BlobV2Table)
-        .where(input?.sessionID === undefined ? undefined : eq(BlobV2Table.session_id, input.sessionID))
-        // IDs sort newest first only within one ~795-day cycle of their 48-bit clock, so they just break ties.
-        .orderBy(desc(BlobV2Table.time_created), asc(BlobV2Table.id))
+        .where(and(sessionID === undefined ? undefined : eq(BlobV2Table.session_id, sessionID), after))
+        .orderBy(
+          ...(previous
+            ? [asc(BlobV2Table.time_created), desc(BlobV2Table.id)]
+            : [desc(BlobV2Table.time_created), asc(BlobV2Table.id)]),
+        )
+        .limit(input.limit ?? LIST_LIMIT)
         .all()
         .pipe(Effect.orDie)
-      return rows.map(toInfo)
+      const data = (previous ? rows.toReversed() : rows).map(toInfo)
+      const first = data[0]
+      const last = data.at(-1)
+      return {
+        data,
+        cursor: {
+          previous: first
+            ? ListCursor.make({ sessionID, time: first.time.created, id: first.id, direction: "previous" })
+            : undefined,
+          next: last ? ListCursor.make({ sessionID, time: last.time.created, id: last.id, direction: "next" }) : undefined,
+        },
+      }
     })
 
     const content = Effect.fn("BlobStore.content")(function* (id: ID, range?: Range) {
@@ -109,6 +161,7 @@ const layer = Layer.effect(
         .pipe(Effect.orDie)
       if (inline !== undefined)
         return Stream.make(new Uint8Array(inline.data.subarray(wanted.offset, wanted.offset + wanted.length)))
+      if (!(yield* fs.exists(file(id)).pipe(Effect.orElseSucceed(() => false)))) return yield* missing(id)
       return readFile(id, wanted).pipe(Stream.orDie)
     })
 
@@ -246,7 +299,7 @@ export const unsupportedLayer = Layer.succeed(
   Service.of({
     write: () => Effect.fail(new UnavailableError({ message: "Blob storage is not supported in this runtime" })),
     get: (id) => Effect.fail(new NotFoundError({ id, message: `Blob not found: ${id}` })),
-    list: () => Effect.succeed([]),
+    list: () => Effect.succeed({ data: [], cursor: {} }),
     content: (id) => Effect.fail(new NotFoundError({ id, message: `Blob not found: ${id}` })),
     update: (id) => Effect.fail(new NotFoundError({ id, message: `Blob not found: ${id}` })),
     remove: (id) => Effect.fail(new NotFoundError({ id, message: `Blob not found: ${id}` })),

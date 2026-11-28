@@ -1611,17 +1611,17 @@ export function make(options: ClientOptions) {
       },
       blob: {
         list: (input?: ExperimentalBlobListInput, requestOptions?: RequestOptions) =>
-          request<{ readonly data: ExperimentalBlobListOutput }>(
+          request<ExperimentalBlobListOutput>(
             {
               method: "GET",
               path: `/api/experimental/blob`,
-              query: { sessionID: input?.["sessionID"] },
+              query: { sessionID: input?.["sessionID"], limit: input?.["limit"], cursor: input?.["cursor"] },
               successStatus: 200,
               declaredStatuses: [400, 401, 403],
               empty: false,
             },
             requestOptions,
-          ).then((value) => value.data),
+          ),
         create: (input: ExperimentalBlobCreateInput, requestOptions?: RequestOptions) =>
           request<{ readonly data: ExperimentalBlobCreateOutput }>(
             {
@@ -1630,7 +1630,7 @@ export function make(options: ClientOptions) {
               query: { name: input["name"], sessionID: input["sessionID"] },
               body: input["payload"],
               successStatus: 200,
-              declaredStatuses: [400, 401, 403, 503],
+              declaredStatuses: [400, 401, 403, 404, 503],
               empty: false,
               binaryBody: true,
             },
@@ -1642,7 +1642,7 @@ export function make(options: ClientOptions) {
               method: "GET",
               path: `/api/experimental/blob/${encodeURIComponent(input.blobID)}`,
               successStatus: 200,
-              declaredStatuses: [400, 401, 404],
+              declaredStatuses: [400, 401, 403, 404],
               empty: false,
             },
             requestOptions,
@@ -1653,7 +1653,7 @@ export function make(options: ClientOptions) {
               method: "GET",
               path: `/api/experimental/blob/${encodeURIComponent(input.blobID)}/content`,
               successStatus: 200,
-              declaredStatuses: [400, 401, 404],
+              declaredStatuses: [400, 401, 403, 404],
               empty: false,
               binary: true,
             },

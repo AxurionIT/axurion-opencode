@@ -10802,14 +10802,32 @@ pub struct ExperimentalMediaGetInput {
     pub hash: MediaHash,
 }
 
+string_type!(BlobListCursor, "`Blob.ListCursor`");
+
 /// Input of `Client::experimental_blob_list`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExperimentalBlobListInput {
     pub session_id: Option<SessionID>,
+    pub limit: Option<i64>,
+    pub cursor: Option<BlobListCursor>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct BlobListResponseCursor {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<BlobListCursor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<BlobListCursor>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct BlobListResponse {
+    pub data: Vec<BlobInfo>,
+    pub cursor: BlobListResponseCursor,
 }
 
 /// Output of `Client::experimental_blob_list`.
-pub type ExperimentalBlobListOutput = Vec<BlobInfo>;
+pub type ExperimentalBlobListOutput = BlobListResponse;
 
 /// Input of `Client::experimental_blob_create`.
 #[derive(Debug, Clone, PartialEq, Default)]

@@ -2,12 +2,14 @@
 
 ## GET /api/experimental/blob (experimental)
 
-List stored blobs, newest first: one session's, or every blob. Needs experimental.blob_catalog in the server's base config.
+List stored blobs newest first, one session's or every blob. Use cursor.next or cursor.previous to move through the pages. Needs experimental.blob_catalog in the server's base config.
 
 Parameters:
 - `sessionID?: string` Only blobs made in this session.
+- `limit?: string` Maximum number of blobs to return. Defaults to 50.
+- `cursor?: string` Opaque cursor from a previous page's cursor.next or cursor.previous. It carries that page's filter, so sessionID is ignored.
 
-Returns: `{ data: Blob.Info[] }`
+Returns: `Blob.ListResponse`
 
 ## POST /api/experimental/blob (experimental)
 
@@ -21,7 +23,7 @@ Returns: `{ data: Blob.Info }`
 
 ## GET /api/experimental/blob/{blobID} (experimental)
 
-Read a stored blob's info. Its bytes are at /content.
+Read a stored blob's info. Its bytes are at /content. Needs experimental.blob_catalog in the server's base config.
 
 Parameters:
 - `blobID: string` A stored blob, such as a generated video or an uploaded image
@@ -52,7 +54,7 @@ Returns: nothing
 
 ## GET /api/experimental/blob/{blobID}/content (experimental)
 
-Stream a stored blob's bytes, such as a generated video, with single byte Range, ETag and 304 Not Modified support.
+Stream a stored blob's bytes, such as a generated video, with single byte Range, ETag and 304 Not Modified support. Needs experimental.blob_catalog in the server's base config.
 
 Parameters:
 - `blobID: string` A stored blob, such as a generated video or an uploaded image
@@ -62,3 +64,4 @@ Returns: application/octet-stream
 ## Types
 
 - `Blob.Info`: `{ id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; width?: number; height?: number; durationMs?: number; time: { created, updated } }`
+- `Blob.ListResponse`: `{ data: Blob.Info[]; cursor: { previous, next } }`

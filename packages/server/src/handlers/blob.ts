@@ -2,10 +2,12 @@ import { BlobStore } from "@opencode/core/blob-store"
 import { Flag } from "@opencode/core/flag"
 import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-services"
+import { Session } from "@opencode/core/session"
 import { AbsolutePath } from "@opencode/core/schema"
 import {
   BlobNotFoundError,
   ForbiddenError,
+  InvalidCursorError,
   InvalidRequestError,
   ServiceUnavailableError,
 } from "@opencode/protocol/errors"
@@ -15,10 +17,12 @@ import { Effect } from "effect"
 import { type HttpServerRequest, HttpServerResponse } from "effect/http"
 import { ContentHeaders } from "../content-headers"
 import { ByteRange } from "../range"
+import { missingSession } from "./session-error"
 
-/** `blob.*` in the `server.experimental` group. Reading a blob is open; the rest needs `experimental.blob_catalog`. */
+/** `blob.*` in the `server.experimental` group, all behind `experimental.blob_catalog`. */
 export const makeBlob = Effect.gen(function* () {
   const blobs = yield* BlobStore.Service
+  const sessions = yield* Session.Service
   const global = yield* Global.Service
   const locations = yield* LocationServiceMap.Service
   // Blobs aren't in a Location, so the flag is read from the server's base config, as the video routes read theirs.
@@ -37,26 +41,33 @@ export const makeBlob = Effect.gen(function* () {
   return {
     list: Effect.fn("BlobHandler.list")(function* (query: ListQuery) {
       yield* catalog
-      return { data: yield* blobs.list(query) }
+      return yield* blobs
+        .list(query)
+        .pipe(Effect.mapError((error) => new InvalidCursorError({ message: error.message })))
     }),
     create: Effect.fn("BlobHandler.create")(function* (query: CreateQuery, request: HttpServerRequest.HttpServerRequest) {
       yield* catalog
+      // Checked only here: a deleted session's blobs are kept and still listed by its ID.
+      if (query.sessionID !== undefined)
+        yield* sessions.get(query.sessionID).pipe(Effect.catchTag("Session.NotFoundError", missingSession))
       const info = yield* blobs
         .write(request.stream, { ...query, mime: request.headers["content-type"] })
         .pipe(
-          // A body that breaks off mid-upload is the client's doing; there's no blob and nothing to answer.
-          Effect.catch((error) =>
+          Effect.mapError((error) =>
             error instanceof BlobStore.UnavailableError
-              ? Effect.fail(new ServiceUnavailableError({ message: error.message, service: "blob" }))
-              : Effect.die(error),
+              ? new ServiceUnavailableError({ message: error.message, service: "blob" })
+              : // The body broke off before it ended, which is the client's doing; no blob was stored.
+                new InvalidRequestError({ message: "The upload ended before its body was complete" }),
           ),
         )
       return HttpServerResponse.jsonUnsafe({ data: info })
     }),
     get: Effect.fn("BlobHandler.get")(function* (id: BlobStore.ID) {
+      yield* catalog
       return { data: yield* blobs.get(id).pipe(Effect.mapError(missing)) }
     }),
     content: Effect.fn("BlobHandler.content")(function* (id: BlobStore.ID, request: HttpServerRequest.HttpServerRequest) {
+      yield* catalog
       const blob = yield* blobs.get(id).pipe(Effect.mapError(missing))
       // The ID names one immutable sequence of bytes.
       const etag = `"${id}"`

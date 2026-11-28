@@ -351,6 +351,8 @@ export type SpaceRevision = number
 
 export type PersistentPtyHandoff = { directory: string; instanceID: string; ticket: string; expiresAt: number }
 
+export type BlobListCursor = string
+
 export type AutomationID = string
 
 export type AutomationTriggerAt = { type: "at"; at: string; tz?: string }
@@ -2345,6 +2347,11 @@ export type SessionMessageToolStateError1 = {
 export type GenerateVideoCreateResponse = { data: GenerateVideoRunning }
 
 export type GenerateVideoCompleted = { id: GenerateVideoID; status: "completed"; blobs: Array<BlobInfo> }
+
+export type BlobListResponse = {
+  data: Array<BlobInfo>
+  cursor: { previous?: BlobListCursor | undefined; next?: BlobListCursor | undefined }
+}
 
 export type GenerateDecisionAnswer =
   | GeneratePredicateAnswer
@@ -4892,9 +4899,13 @@ export type ExperimentalMediaGetInput = { readonly hash: string }
 
 export type ExperimentalMediaGetOutput = globalThis.Uint8Array
 
-export type ExperimentalBlobListInput = { readonly sessionID?: string | undefined }
+export type ExperimentalBlobListInput = {
+  readonly sessionID?: string | undefined
+  readonly limit?: number | undefined
+  readonly cursor?: string | undefined
+}
 
-export type ExperimentalBlobListOutput = { data: Array<BlobInfo> }["data"]
+export type ExperimentalBlobListOutput = BlobListResponse
 
 export type ExperimentalBlobCreateInput = {
   readonly name?: string | undefined

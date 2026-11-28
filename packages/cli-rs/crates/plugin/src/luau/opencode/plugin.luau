@@ -1863,6 +1863,17 @@ export type BlobInfo = {
     },
 }
 
+--- Opaque pagination cursor returned as cursor.previous or cursor.next in the previous response.
+export type BlobListCursor = string
+
+export type BlobListResponse = {
+    data: { BlobInfo },
+    cursor: {
+        previous: BlobListCursor?,
+        next: BlobListCursor?,
+    },
+}
+
 export type BlobMetadata = { [string]: any }
 
 export type CommandInfo = {
@@ -5241,7 +5252,9 @@ export type Client = {
             }) -> (BlobInfo?, string?),
             list: (input: {
                 sessionID: string?,
-            }?) -> ({ BlobInfo }?, string?),
+                limit: number?,
+                cursor: string?,
+            }?) -> (BlobListResponse?, string?),
             remove: (input: {
                 blobID: string,
             }) -> (nil, string?),

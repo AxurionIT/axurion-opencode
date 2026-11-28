@@ -2,10 +2,18 @@ import { BlobStore } from "@opencode/schema/blob-store"
 import { Session } from "@opencode/schema/session"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiSchema, OpenApi } from "effect/http-api"
-import { BlobNotFoundError, ForbiddenError, InvalidRequestError, ServiceUnavailableError } from "../errors.js"
+import { PositiveInt } from "@opencode/schema/schema"
+import {
+  BlobNotFoundError,
+  ForbiddenError,
+  InvalidCursorError,
+  InvalidRequestError,
+  ServiceUnavailableError,
+  SessionNotFoundError,
+} from "../errors.js"
 
-const EXPERIMENTAL = "Experimental: may change without compatibility guarantees."
-const CATALOG = "Needs experimental.blob_catalog in the server's base config."
+const EXPERIMENTAL =
+  "Needs experimental.blob_catalog in the server's base config. Experimental: may change without compatibility guarantees."
 
 const params = { blobID: BlobStore.ID }
 
@@ -20,6 +28,13 @@ const annotations = (identifier: string, summary: string, description: string) =
 
 export const ListQuery = Schema.Struct({
   sessionID: Schema.optional(Session.ID).annotate({ description: "Only blobs made in this session." }),
+  limit: Schema.NumberFromString.pipe(Schema.decodeTo(PositiveInt), Schema.optional).annotate({
+    description: "Maximum number of blobs to return. Defaults to 50.",
+  }),
+  cursor: BlobStore.ListCursor.pipe(Schema.optional).annotate({
+    description:
+      "Opaque cursor from a previous page's cursor.next or cursor.previous. It carries that page's filter, so sessionID is ignored.",
+  }),
 }).annotate({ identifier: "Blob.ListQuery" })
 export type ListQuery = typeof ListQuery.Type
 
@@ -43,34 +58,44 @@ export type UpdatePayload = typeof UpdatePayload.Type
 export const BlobEndpoints = [
   HttpApiEndpoint.get("blob.list", "/api/experimental/blob", {
     query: ListQuery,
-    success: Schema.Struct({ data: Schema.Array(BlobStore.Info) }),
-    error: [ForbiddenError],
+    success: Schema.Struct({
+      data: Schema.Array(BlobStore.Info),
+      cursor: Schema.Struct({
+        previous: BlobStore.ListCursor.pipe(Schema.optional),
+        next: BlobStore.ListCursor.pipe(Schema.optional),
+      }),
+    }).annotate({ identifier: "Blob.ListResponse" }),
+    error: [ForbiddenError, InvalidCursorError],
   }).annotateMerge(
-    annotations("list", "List blobs", `List stored blobs, newest first: one session's, or every blob. ${CATALOG}`),
+    annotations(
+      "list",
+      "List blobs",
+      "List stored blobs newest first, one session's or every blob. Use cursor.next or cursor.previous to move through the pages.",
+    ),
   ),
   // Raw, so the body streams into the store and its content-type can serve as a hint.
   HttpApiEndpoint.post("blob.create", "/api/experimental/blob", {
     query: CreateQuery,
     payload: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
     success: Schema.Struct({ data: BlobStore.Info }),
-    error: [ForbiddenError, ServiceUnavailableError],
+    error: [ForbiddenError, InvalidRequestError, ServiceUnavailableError, SessionNotFoundError],
   }).annotateMerge(
     annotations(
       "create",
       "Create blob",
-      `Store the raw request body as a new blob. Its type is read from its first bytes, falling back to the request's content-type; an image's or video's size and a video's length are read from its headers. ${CATALOG}`,
+      `Store the raw request body as a new blob. Its type is read from its first bytes, falling back to the request's content-type; an image's or video's size and a video's length are read from its headers.`,
     ),
   ),
   HttpApiEndpoint.get("blob.get", "/api/experimental/blob/:blobID", {
     params,
     success: Schema.Struct({ data: BlobStore.Info }),
-    error: [BlobNotFoundError],
+    error: [BlobNotFoundError, ForbiddenError],
   }).annotateMerge(annotations("get", "Get blob", "Read a stored blob's info. Its bytes are at /content.")),
   // Raw, so it can stream the bytes and answer Range and 304 itself.
   HttpApiEndpoint.get("blob.content", "/api/experimental/blob/:blobID/content", {
     params,
     success: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
-    error: [BlobNotFoundError],
+    error: [BlobNotFoundError, ForbiddenError],
   }).annotateMerge(
     annotations(
       "content",
@@ -87,12 +112,12 @@ export const BlobEndpoints = [
     annotations(
       "update",
       "Update blob",
-      `Change a blob's name or metadata. Its bytes, and what was read from them, never change. ${CATALOG}`,
+      `Change a blob's name or metadata. Its bytes, and what was read from them, never change.`,
     ),
   ),
   HttpApiEndpoint.delete("blob.remove", "/api/experimental/blob/:blobID", {
     params,
     success: HttpApiSchema.NoContent,
     error: [BlobNotFoundError, ForbiddenError],
-  }).annotateMerge(annotations("remove", "Delete blob", `Delete a blob and its bytes. ${CATALOG}`)),
+  }).annotateMerge(annotations("remove", "Delete blob", `Delete a blob and its bytes.`)),
 ] as const

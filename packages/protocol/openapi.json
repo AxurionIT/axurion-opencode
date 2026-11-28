@@ -12602,36 +12602,59 @@
             },
             "required": false,
             "description": "Only blobs made in this session."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "required": false,
+            "description": "Maximum number of blobs to return. Defaults to 50."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Blob.ListCursor"
+                }
+              ]
+            },
+            "required": false,
+            "description": "Opaque cursor from a previous page's cursor.next or cursor.previous. It carries that page's filter, so sessionID is ignored."
           }
         ],
         "security": [],
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "Blob.ListResponse",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Blob.Info"
-                      }
-                    }
-                  },
-                  "required": ["data"],
-                  "additionalProperties": false
+                  "$ref": "#/components/schemas/Blob.ListResponse"
                 }
               }
             }
           },
           "400": {
-            "description": "InvalidRequestError",
+            "description": "InvalidCursorError | InvalidRequestError",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidCursorErrorEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -12657,7 +12680,7 @@
             }
           }
         },
-        "description": "List stored blobs, newest first: one session's, or every blob. Needs experimental.blob_catalog in the server's base config. Experimental: may change without compatibility guarantees.",
+        "description": "List stored blobs newest first, one session's or every blob. Use cursor.next or cursor.previous to move through the pages. Needs experimental.blob_catalog in the server's base config. Experimental: may change without compatibility guarantees.",
         "summary": "List blobs"
       },
       "post": {
@@ -12736,6 +12759,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SessionNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundErrorEncoded"
                 }
               }
             }
@@ -12819,6 +12852,16 @@
               }
             }
           },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
           "404": {
             "description": "BlobNotFoundError",
             "content": {
@@ -12830,7 +12873,7 @@
             }
           }
         },
-        "description": "Read a stored blob's info. Its bytes are at /content. Experimental: may change without compatibility guarantees.",
+        "description": "Read a stored blob's info. Its bytes are at /content. Needs experimental.blob_catalog in the server's base config. Experimental: may change without compatibility guarantees.",
         "summary": "Get blob"
       },
       "patch": {
@@ -13029,6 +13072,16 @@
               }
             }
           },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
           "404": {
             "description": "BlobNotFoundError",
             "content": {
@@ -13040,7 +13093,7 @@
             }
           }
         },
-        "description": "Stream a stored blob's bytes, such as a generated video, with single byte Range, ETag and 304 Not Modified support. Experimental: may change without compatibility guarantees.",
+        "description": "Stream a stored blob's bytes, such as a generated video, with single byte Range, ETag and 304 Not Modified support. Needs experimental.blob_catalog in the server's base config. Experimental: may change without compatibility guarantees.",
         "summary": "Read blob content"
       }
     },
@@ -18913,6 +18966,49 @@
           }
         },
         "required": ["id", "mime", "bytes", "time"],
+        "additionalProperties": false
+      },
+      "Blob.ListCursor": {
+        "type": "string",
+        "description": "Opaque pagination cursor returned as cursor.previous or cursor.next in the previous response."
+      },
+      "Blob.ListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Blob.Info"
+            }
+          },
+          "cursor": {
+            "type": "object",
+            "properties": {
+              "previous": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Blob.ListCursor"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "next": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Blob.ListCursor"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": ["data", "cursor"],
         "additionalProperties": false
       },
       "Blob.Metadata": {

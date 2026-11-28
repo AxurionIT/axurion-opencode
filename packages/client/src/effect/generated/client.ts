@@ -249,8 +249,12 @@ import type {
   ExperimentalPersistentPtyConnectTokenOutput,
   ExperimentalBlobListInput,
   ExperimentalBlobListOutput,
+  ExperimentalBlobCreateInput,
+  ExperimentalBlobCreateOutput,
   ExperimentalBlobGetInput,
   ExperimentalBlobGetOutput,
+  ExperimentalBlobContentInput,
+  ExperimentalBlobContentOutput,
   ExperimentalBlobUpdateInput,
   ExperimentalBlobUpdateOutput,
   ExperimentalBlobRemoveInput,
@@ -1663,11 +1667,25 @@ const EndpointExperimentalPersistentPtyConnectToken =
 
 const EndpointExperimentalBlobList = (raw: RawClient["server.experimental"]) => (input?: ExperimentalBlobListInput) =>
   preserveEffect<ExperimentalBlobListOutput>()(
-    raw["blob.list"]({ query: { sessionID: input?.["sessionID"] } }).pipe(
-      Effect.mapError(mapClientError),
-      Effect.map((value) => value.data),
-    ),
+    raw["blob.list"]({
+      query: { sessionID: input?.["sessionID"], limit: input?.["limit"], cursor: input?.["cursor"] },
+    }).pipe(Effect.mapError(mapClientError)),
   )
+
+type ExperimentalBlobCreateRequest = Parameters<RawClient["server.experimental"]["blob.create"]>[0] & {
+  readonly responseMode?: "decoded-only"
+}
+const EndpointExperimentalBlobCreate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalBlobCreateInput) =>
+    preserveEffect<ExperimentalBlobCreateOutput>()(
+      raw["blob.create"]({
+        query: { name: input["name"], sessionID: input["sessionID"] },
+        payload: input["payload"],
+      } as ExperimentalBlobCreateRequest).pipe(
+        Effect.mapError(mapClientError),
+        Effect.map((value) => value.data),
+      ),
+    )
 
 const EndpointExperimentalBlobGet = (raw: RawClient["server.experimental"]) => (input: ExperimentalBlobGetInput) =>
   preserveEffect<ExperimentalBlobGetOutput>()(
@@ -1676,6 +1694,12 @@ const EndpointExperimentalBlobGet = (raw: RawClient["server.experimental"]) => (
       Effect.map((value) => value.data),
     ),
   )
+
+const EndpointExperimentalBlobContent =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalBlobContentInput) =>
+    preserveEffect<ExperimentalBlobContentOutput>()(
+      raw["blob.content"]({ params: { blobID: input["blobID"] } }).pipe(Effect.mapError(mapClientError)),
+    )
 
 const EndpointExperimentalBlobUpdate =
   (raw: RawClient["server.experimental"]) => (input: ExperimentalBlobUpdateInput) =>
@@ -1997,7 +2021,9 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
   },
   blob: {
     list: EndpointExperimentalBlobList(raw),
+    create: EndpointExperimentalBlobCreate(raw),
     get: EndpointExperimentalBlobGet(raw),
+    content: EndpointExperimentalBlobContent(raw),
     update: EndpointExperimentalBlobUpdate(raw),
     remove: EndpointExperimentalBlobRemove(raw),
   },

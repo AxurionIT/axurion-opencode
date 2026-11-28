@@ -1562,16 +1562,22 @@ pub fn experimental_media_get(input: &ExperimentalMediaGetInput) -> Call<bytes::
 
 /// `GET /api/experimental/blob` (`blob.list`)
 pub fn experimental_blob_list(input: &ExperimentalBlobListInput) -> Call<ExperimentalBlobListOutput> {
-    let mut call = Call::new("GET", "/api/experimental/blob".to_owned(), Reply::Data, 200, &[400, 401, 403]);
+    let mut call = Call::new("GET", "/api/experimental/blob".to_owned(), Reply::Json, 200, &[400, 401, 403]);
     if let Some(value) = &input.session_id {
         call.query("sessionID", value);
+    }
+    if let Some(value) = &input.limit {
+        call.query("limit", value);
+    }
+    if let Some(value) = &input.cursor {
+        call.query("cursor", value);
     }
     call
 }
 
 /// `POST /api/experimental/blob` (`blob.create`)
 pub fn experimental_blob_create(input: &ExperimentalBlobCreateInput) -> Call<ExperimentalBlobCreateOutput> {
-    let mut call = Call::new("POST", "/api/experimental/blob".to_owned(), Reply::Data, 200, &[400, 401, 403, 503]);
+    let mut call = Call::new("POST", "/api/experimental/blob".to_owned(), Reply::Data, 200, &[400, 401, 403, 404, 503]);
     if let Some(value) = &input.name {
         call.query("name", value);
     }
@@ -1584,14 +1590,14 @@ pub fn experimental_blob_create(input: &ExperimentalBlobCreateInput) -> Call<Exp
 
 /// `GET /api/experimental/blob/:blobID` (`blob.get`)
 pub fn experimental_blob_get(input: &ExperimentalBlobGetInput) -> Call<ExperimentalBlobGetOutput> {
-    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 404]);
+    let mut call = Call::new("GET", String::new(), Reply::Data, 200, &[400, 401, 403, 404]);
     call.path = format!("/api/experimental/blob/{}", call.param(&input.blob_id));
     call
 }
 
 /// `GET /api/experimental/blob/:blobID/content` (`blob.content`)
 pub fn experimental_blob_content(input: &ExperimentalBlobContentInput) -> Call<bytes::Bytes> {
-    let mut call = Call::new("GET", String::new(), Reply::Binary, 200, &[400, 401, 404]);
+    let mut call = Call::new("GET", String::new(), Reply::Binary, 200, &[400, 401, 403, 404]);
     call.path = format!("/api/experimental/blob/{}/content", call.param(&input.blob_id));
     call
 }
@@ -3086,7 +3092,12 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
             Some((|| Ok(experimental_media_get(&ExperimentalMediaGetInput { hash: field(input, "hash")? }).cast()))())
         }
         "experimental.blob.list" => Some((|| {
-            Ok(experimental_blob_list(&ExperimentalBlobListInput { session_id: field(input, "sessionID")? }).cast())
+            Ok(experimental_blob_list(&ExperimentalBlobListInput {
+                session_id: field(input, "sessionID")?,
+                limit: field(input, "limit")?,
+                cursor: field(input, "cursor")?,
+            })
+            .cast())
         })()),
         "experimental.blob.create" => Some(Err("a byte body".to_owned())),
         "experimental.blob.get" => {
