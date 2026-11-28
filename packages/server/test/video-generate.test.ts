@@ -154,7 +154,7 @@ it.live("uploads a blob, labels it with a session and edits its metadata", () =>
     const tooBig = yield* call(`${base}/blob/${info.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ metadata: { note: "x".repeat(5000) } }),
+      body: JSON.stringify({ metadata: { note: "x".repeat(100 * 1024) } }),
     })
     expect(tooBig.status).toBe(400)
     expect((yield* json(yield* call(`${base}/blob/${info.id}`))).data).toMatchObject({ metadata: { starred: true } })

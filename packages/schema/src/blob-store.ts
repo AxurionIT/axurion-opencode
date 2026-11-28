@@ -21,7 +21,7 @@ export type ID = typeof ID.Type
 /** Client-owned annotations, opaque to the server. The server takes at most {@link METADATA_LIMIT} bytes of it as JSON. */
 export const Metadata = Schema.Record(Schema.String, Schema.Json).annotate({ identifier: "Blob.Metadata" })
 export type Metadata = typeof Metadata.Type
-export const METADATA_LIMIT = 4096
+export const METADATA_LIMIT = 100 * 1024
 
 export interface Info extends Schema.Schema.Type<typeof Info> {}
 export const Info = Schema.Struct({

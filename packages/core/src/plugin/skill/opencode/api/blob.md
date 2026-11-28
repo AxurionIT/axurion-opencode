@@ -37,7 +37,7 @@ Parameters:
 
 Body:
 - `name?: string`
-- `metadata?: Record<string, unknown>` Replaces the blob's metadata. At most 4 KB as JSON.
+- `metadata?: Record<string, unknown>` Replaces the blob's metadata. At most 100 KB as JSON.
 
 Returns: `{ data: Blob.Info }`
 

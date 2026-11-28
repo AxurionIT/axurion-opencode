@@ -34,7 +34,7 @@ export type CreateQuery = typeof CreateQuery.Type
 export const UpdatePayload = Schema.Struct({
   name: Schema.optional(Schema.String),
   metadata: Schema.optional(BlobStore.Metadata).annotate({
-    description: "Replaces the blob's metadata. At most 4 KB as JSON.",
+    description: "Replaces the blob's metadata. At most 100 KB as JSON.",
   }),
 }).annotate({ identifier: "Blob.UpdatePayload" })
 export type UpdatePayload = typeof UpdatePayload.Type
