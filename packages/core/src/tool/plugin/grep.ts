@@ -3,7 +3,6 @@ export * as GrepTool from "./grep.js"
 import type { Context } from "@opencode/plugin/effect/plugin"
 import { ToolFailure } from "@opencode/ai/effect"
 import { Effect, Schema } from "effect"
-import path from "path"
 import { FileSystem } from "../../filesystem.js"
 import { Location } from "../../location.js"
 import { FileAccess } from "../../file-access.js"
@@ -98,46 +97,61 @@ export const Plugin = {
                 ...Permission.invocation(context),
               })
               const root = target.absolute
+              // The search runs on the machine the path names, so its own path rules split and join every result.
+              const rules = target.environment.path
               const type = yield* ToolSearch.pathType(target.environment.files, root, input.path ?? ".")
-              const cwd = type === "directory" ? root : path.dirname(root)
+              const cwd = type === "directory" ? root : rules.dirname(root)
               const result = yield* ToolSearch.bounded(input.limit ?? FileSystem.DEFAULT_SEARCH_LIMIT, (limit) =>
                 ripgrep.grep({
                   environment: target.environment,
                   cwd,
                   pattern: input.pattern,
-                  file: type === "file" ? path.basename(root) : undefined,
+                  file: type === "file" ? rules.basename(root) : undefined,
                   include: input.include,
                   literal: input.literal,
                   caseSensitive: input.caseSensitive,
                   limit,
                 }),
               )
+              // A file on another machine is named by its absolute path there, with the machine in front, so the model
+              // can address it again; this server's own files stay relative to the Location.
+              const shown = result.items.map((match) => {
+                const absolute = rules.resolve(cwd, match.entry.path)
+                if (target.machine !== undefined) {
+                  const named = ToolSearch.formatMachinePath(target.machine, rules, absolute)
+                  return { match, path: RelativePath.make(named), display: named }
+                }
+                return {
+                  match,
+                  path: RelativePath.make(rules.relative(location.directory, absolute)),
+                  display: absolute,
+                }
+              })
               return {
-                matches: result.items.map((match) =>
+                matches: shown.map((item) =>
                   FileSystem.Match.make({
-                    ...match,
-                    entry: FileSystem.Entry.make({
-                      ...match.entry,
-                      path: RelativePath.make(path.relative(location.directory, path.resolve(cwd, match.entry.path))),
-                    }),
+                    ...item.match,
+                    entry: FileSystem.Entry.make({ ...item.match.entry, path: item.path }),
                   }),
+                ),
+                content: toModelContent(
+                  shown.map((item) => ({
+                    ...item.match,
+                    entry: { ...item.match.entry, path: item.display },
+                  })),
+                  result.truncated,
                 ),
                 truncated: result.truncated,
               }
             }).pipe(
               Effect.map((result) => ({
                 output: result.matches,
-                content: toModelContent(
-                  result.matches.map((match) => ({
-                    ...match,
-                    entry: { ...match.entry, path: path.resolve(location.directory, match.entry.path) },
-                  })),
-                  result.truncated,
-                ),
+                content: result.content,
                 metadata: { matches: result.matches.length, truncated: result.truncated },
               })),
               Effect.mapError((error) => {
                 if (error instanceof ToolFailure) return error
+                if (error instanceof Ripgrep.Unavailable) return new ToolFailure({ message: error.message })
                 if (error instanceof Ripgrep.InvalidGlobError)
                   return new ToolFailure({ message: `Invalid glob in include ${error.message}` })
                 if (error instanceof Ripgrep.InvalidPatternError)

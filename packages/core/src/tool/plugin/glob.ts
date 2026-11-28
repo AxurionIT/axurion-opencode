@@ -3,7 +3,6 @@ export * as GlobTool from "./glob.js"
 import { ToolFailure } from "@opencode/ai/effect"
 import type { Context } from "@opencode/plugin/effect/plugin"
 import { Effect, Schema } from "effect"
-import path from "path"
 import { toolFailure } from "../runtime.js"
 import { ToolSearch } from "../search.js"
 import { FileSystem } from "../../filesystem.js"
@@ -83,6 +82,8 @@ export const Plugin = {
                   new ToolFailure({ message: `Search path is not a directory: ${searchPath ?? "."}` }),
                 )
               const root = target.absolute
+              // The search runs on the machine the path names, so its own path rules join every result.
+              const rules = target.environment.path
               const result = yield* ToolSearch.bounded(input.limit ?? FileSystem.DEFAULT_SEARCH_LIMIT, (limit) =>
                 ripgrep.glob({
                   environment: target.environment,
@@ -92,28 +93,40 @@ export const Plugin = {
                   limit,
                 }),
               )
+              // A file on another machine is named by its absolute path there, with the machine in front, so the model
+              // can address it again; this server's own files stay relative to the Location.
+              const shown = result.items.map((entry) => {
+                const absolute = rules.resolve(root, entry.path)
+                if (target.machine !== undefined) {
+                  const named = ToolSearch.formatMachinePath(target.machine, rules, absolute)
+                  return { entry, path: RelativePath.make(named), display: named }
+                }
+                return {
+                  entry,
+                  path: RelativePath.make(rules.relative(location.directory, absolute)),
+                  display: absolute,
+                }
+              })
               return {
-                entries: result.items.map((entry) =>
-                  FileSystem.Entry.make({
-                    ...entry,
-                    path: RelativePath.make(path.relative(location.directory, path.resolve(root, entry.path))),
-                  }),
+                entries: shown.map((item) => FileSystem.Entry.make({ ...item.entry, path: item.path })),
+                content: toModelContent(
+                  shown.map((item) => ({ ...item.entry, path: item.display })),
+                  result.truncated,
                 ),
                 truncated: result.truncated,
               }
             }).pipe(
               Effect.map((result) => ({
                 output: result.entries,
-                content: toModelContent(
-                  result.entries.map((entry) => ({ ...entry, path: path.resolve(location.directory, entry.path) })),
-                  result.truncated,
-                ),
+                content: result.content,
                 metadata: { count: result.entries.length, truncated: result.truncated },
               })),
               Effect.mapError((error) =>
-                error instanceof Ripgrep.InvalidGlobError
-                  ? new ToolFailure({ message: `Invalid glob in pattern ${error.message}` })
-                  : toolFailure(`Unable to find files matching ${input.pattern}`)(error),
+                error instanceof Ripgrep.Unavailable
+                  ? new ToolFailure({ message: error.message })
+                  : error instanceof Ripgrep.InvalidGlobError
+                    ? new ToolFailure({ message: `Invalid glob in pattern ${error.message}` })
+                    : toolFailure(`Unable to find files matching ${input.pattern}`)(error),
               ),
             ),
         }),

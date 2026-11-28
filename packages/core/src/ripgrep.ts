@@ -77,6 +77,9 @@ export class Error extends Schema.TaggedError<Error>()("Ripgrep.Error", {
 
 export class InvalidGlobError extends Error {}
 
+/** Search cannot run in this environment: it has no ripgrep, or ripgrep could not be started there. */
+export class Unavailable extends Error {}
+
 export class InvalidPatternError extends Schema.TaggedError<InvalidPatternError>()("Ripgrep.InvalidPatternError", {
   pattern: Schema.String,
   message: Schema.String,
@@ -157,7 +160,15 @@ const layer = Layer.effect(
             : input.environment.local
               ? yield* binary.filepath
               : yield* input.environment.rg.pipe(
-                  Effect.mapError((cause) => failure(`Unable to resolve ripgrep on ${input.environment.id}`, cause)),
+                  Effect.mapError(
+                    (cause) =>
+                      new Unavailable({
+                        message: `Search is not available on ${input.environment.id}: ${
+                          cause instanceof globalThis.Error ? cause.message : "ripgrep could not be started"
+                        }`,
+                        cause,
+                      }),
+                  ),
                 )
           const handle = yield* input.environment.spawner.spawn(
             ChildProcess.make(command, input.args, { cwd: input.cwd, extendEnv: true, stdin: "ignore" }),

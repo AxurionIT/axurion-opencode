@@ -91,7 +91,8 @@ export interface Connection {
 export interface Interface {
   /**
    * The machine's environment, the same handle for its whole life. Its path rules and shell are those of the newest
-   * hello, kept while the machine is offline; before any hello it is a POSIX machine running `sh`.
+   * hello, kept while the machine is offline; before any hello it is a POSIX machine running `sh`. Search runs
+   * `rg` there, checked against the current connection the first time it is used.
    */
   readonly environment: Environment.Interface
   /**
@@ -176,6 +177,8 @@ export const make = (id: Environment.ID): Interface => {
   let instance: Instance | undefined
   /** The newest hello, which says what kind of machine this is, kept while it is offline. */
   let reported: Hello | undefined
+  /** Set once this connection reported that the machine can run `rg`, which every search there starts. */
+  let ripgrep: string | undefined
   let req = 0
   const online = Effect.suspend(() => (link ? Effect.succeed(link) : Deferred.await(next)))
   const platform = (method: string) => (cause: Error) =>
@@ -206,6 +209,7 @@ export const make = (id: Environment.ID): Interface => {
 
   // Ends the machine for good: once its instance is dropped, nothing else can settle what it still tracks.
   const close = (error: Error) => {
+    ripgrep = undefined
     if (link) lose(link)
     for (const [processID, process] of processes) gone(processID, process, error)
   }
@@ -227,6 +231,9 @@ export const make = (id: Environment.ID): Interface => {
       const restarted = connection.hello.instance !== instance
       instance = connection.hello.instance
       reported = connection.hello
+      // A connection probe answers for that connection alone: the machine may be another host, or its PATH may
+      // have changed while it was away.
+      ripgrep = undefined
       const listed = new Map(connection.hello.processes.map((entry) => [entry.id, entry]))
       // Nothing here will ever read a process this home does not know, so it is stopped and forgotten. The worker
       // signals at once and the release drops it, so its exit is never reported. A release is safe to repeat.
@@ -508,6 +515,30 @@ export const make = (id: Environment.ID): Interface => {
     }),
   )
 
+  // Search runs ripgrep on the machine itself, so the first search on a connection asks it for its version. A machine
+  // without ripgrep then says so once, in a message a tool can show, rather than every search failing on a bare spawn
+  // error. A failure is not remembered: the machine may gain ripgrep, or a passing answer may have been interrupted.
+  const search = Effect.suspend(() => {
+    const current = link
+    if (!current) return Effect.fail(new NotSent({ machine: id }))
+    if (ripgrep) return Effect.succeed(ripgrep)
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner
+          .spawn(ChildProcess.make("rg", ["--version"], { cwd: current.hello.home, stdin: "ignore" }))
+          .pipe(Effect.mapError((cause) => new Error(`ripgrep (rg) could not be started there (${cause.message})`)))
+        const code = yield* handle.exitCode
+        if (code !== 0)
+          return yield* Effect.fail(
+            new Error(`ripgrep (rg) is not installed or not on its PATH (rg --version exited with ${code})`),
+          )
+        // Only the connection that answered may remember it; a replaced one says nothing about the new machine.
+        if (link === current) ripgrep = "rg"
+        return "rg"
+      }),
+    )
+  })
+
   // The worker keeps the `Files` contract: each call is answered with its own result and only the refusals it allows.
   const call = <A, E extends NotFound | WrongKind = never>(path: string, request: Call) =>
     Effect.suspend(() => {
@@ -582,6 +613,7 @@ export const make = (id: Environment.ID): Interface => {
           home: Effect.suspend(() =>
             link ? Effect.succeed(link.hello.home) : Effect.fail(new NotSent({ machine: id })),
           ),
+          rg: search,
         },
       ),
       get path() {
