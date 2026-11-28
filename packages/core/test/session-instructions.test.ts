@@ -16,7 +16,10 @@ import { Location } from "@opencode/core/location"
 import { FileAccess } from "@opencode/core/file-access"
 import { InstructionDiscovery } from "@opencode/core/instruction-discovery"
 import { Environment } from "@opencode/core/environment/index"
+import { Machines } from "@opencode/core/machine/machines"
 import { Model } from "@opencode/core/model"
+import { AbsolutePath } from "@opencode/core/schema"
+import { Workspace } from "@opencode/core/workspace"
 import { Permission } from "@opencode/core/permission"
 import { Project } from "@opencode/core/project"
 import { Provider } from "@opencode/core/provider"
@@ -34,7 +37,8 @@ import { Skill } from "@opencode/core/skill"
 import { toLLMMessages } from "@opencode/core/session/runner/to-llm-message"
 import { PluginHooks } from "@opencode/core/plugin/hooks"
 import { Tool } from "@opencode/core/tool"
-import { tempLocationLayer } from "./fixture/location"
+import { location, tempLocationLayer } from "./fixture/location"
+import { makeWorker } from "./fixture/machine-worker"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { testEffect } from "./lib/effect"
 import { permissionLayer } from "./lib/permission"
@@ -78,6 +82,7 @@ const testLayer = AppNodeBuilder.build(
     Tool.node,
     PluginHooks.node,
     SessionInstructions.node,
+    Machines.node,
     Skill.node,
     Global.node,
     Image.node,
@@ -89,10 +94,12 @@ const testLayer = AppNodeBuilder.build(
     Permission.node.replace(permission),
     Config.node.replace(config),
     Image.node.replace(imageLayer),
+    Flag.node.replace(Flag.testLayer([], { overrides: "machines" })),
   ],
 )
 
 const it = testEffect(testLayer)
+const bytes = (value: string) => new TextEncoder().encode(value)
 
 const identity = {
   agent: Agent.ID.make("build"),
@@ -337,28 +344,6 @@ describe("SessionInstructions", () => {
     }),
   )
 
-  it.live("loads instructions directly without a read", () =>
-    Effect.gen(function* () {
-      const location = yield* Location.Service
-      const dir = location.directory
-      const subPath = path.resolve(dir, "sub", "AGENTS.md")
-      yield* mkdir(path.resolve(dir, "sub"))
-      yield* writeAgents(subPath, "sub-instructions")
-
-      const session = yield* Session.Service
-      const sessionInstructions = yield* SessionInstructions.Service
-      const sessionID = (yield* session.create({ location: Location.Ref.make({ directory: dir }) })).id
-
-      yield* sessionInstructions.load({ sessionID, paths: [subPath] })
-
-      const injected = yield* synthetics(sessionID)
-      expect(injected).toHaveLength(1)
-      expect(injected[0]!.text).toBe(`Instructions from: ${subPath}\nsub-instructions`)
-      expect(injected[0]!.description).toBe(`Loaded ${path.relative(dir, subPath)}`)
-      expect(injected[0]!.metadata).toEqual({ instruction: { paths: [subPath] } })
-    }),
-  )
-
   test("toLLMMessages does not forward synthetic metadata to the provider", () => {
     const created = DateTime.makeUnsafe(0)
     const model = Model.Ref.make({ id: Model.ID.make("model"), providerID: Provider.ID.make("provider") })
@@ -375,4 +360,264 @@ describe("SessionInstructions", () => {
     expect(messages[0]!.role).toBe("user")
     expect(messages[0]!.content).toEqual([{ type: "text", text: "Instructions from: /repo/sub/AGENTS.md\ncontent" }])
   })
+
+  it.live("discovers and injects AGENTS.md walking upward on a paired Windows machine", () =>
+    Effect.gen(function* () {
+      const locationService = yield* Location.Service
+      const machines = yield* Machines.Service
+      const id = yield* machines.add("win")
+      const worker = yield* makeWorker({ connect: (connection) => machines.connect(id, connection) }, undefined, {
+        os: "win32",
+        home: "C:\\Users\\worker",
+        shell: "pwsh",
+      })
+      yield* worker.restore
+      const machine = yield* machines.get(id)
+      yield* machine.files.write("C:\\AGENTS.md", bytes("drive-root"))
+      yield* machine.files.write("C:\\repo\\AGENTS.md", bytes("repo-rules"))
+      yield* machine.files.write("C:\\repo\\sub\\AGENTS.md", bytes("sub-rules"))
+      yield* machine.files.write("C:\\repo\\sub\\CLAUDE.md", bytes("sub-claude"))
+      yield* machine.files.write("C:\\repo\\sub\\file.ts", bytes("export const ok = true\n"))
+      yield* machine.files.write("C:\\repo\\other\\AGENTS.md", bytes("other-rules"))
+      yield* machine.files.write("C:\\repo\\other\\file2.ts", bytes("export const two = 2\n"))
+
+      const session = yield* Session.Service
+      const registry = yield* Tool.Service
+      const sessionID = (yield* session.create({
+        location: Location.Ref.make({ directory: locationService.directory }),
+      })).id
+
+      const read = yield* executeTool(registry, readCall(sessionID, "call-win", "win:C:\\repo\\sub\\file.ts"))
+      expect(read.status).toBe("completed")
+
+      const first = yield* synthetics(sessionID)
+      expect(first).toHaveLength(1)
+      expect(first[0]!.text).toBe(
+        [
+          "Instructions from: win:C:\\repo\\sub\\AGENTS.md\nsub-rules",
+          "Instructions from: win:C:\\repo\\AGENTS.md\nrepo-rules",
+          "Instructions from: win:C:\\AGENTS.md\ndrive-root",
+        ].join("\n\n"),
+      )
+      expect(first[0]!.metadata).toEqual({
+        instruction: {
+          paths: ["win:C:\\repo\\sub\\AGENTS.md", "win:C:\\repo\\AGENTS.md", "win:C:\\AGENTS.md"],
+        },
+      })
+      expect(first[0]!.text).not.toContain("sub-claude")
+
+      // Direct read of AGENTS.md on the Windows machine does not re-inject itself.
+      yield* executeTool(registry, readCall(sessionID, "call-win-self", "win:C:\\repo\\other\\AGENTS.md"))
+      expect(yield* synthetics(sessionID)).toHaveLength(1)
+
+      // Sibling read injects only the new other/AGENTS.md; already-injected repo and drive-root dirs are
+      // skipped before issuing any WAN read RPCs.
+      worker.received.length = 0
+      yield* executeTool(registry, readCall(sessionID, "call-win-other", "win:C:\\repo\\other\\file2.ts"))
+      const second = yield* synthetics(sessionID)
+      expect(second).toHaveLength(2)
+      expect(second[1]!.text).toBe("Instructions from: win:C:\\repo\\other\\AGENTS.md\nother-rules")
+      const probed = worker.received.flatMap((msg) => (msg.type === "fs" && msg.call === "read" ? [msg.path] : []))
+      expect(probed).not.toContain("C:\\repo\\AGENTS.md")
+      expect(probed).not.toContain("C:\\AGENTS.md")
+    }),
+  )
+
+  it.live("normalizes Windows drive-letter case for dedupe and walks Windows UNC paths", () =>
+    Effect.gen(function* () {
+      const locationService = yield* Location.Service
+      const machines = yield* Machines.Service
+      const id = yield* machines.add("win-case")
+      const worker = yield* makeWorker({ connect: (connection) => machines.connect(id, connection) }, undefined, {
+        os: "win32",
+        home: "C:\\Users\\worker",
+        shell: "pwsh",
+      })
+      yield* worker.restore
+      const machine = yield* machines.get(id)
+      // Seed both drive spellings (modeling case-insensitive NTFS) and a UNC share tree.
+      yield* machine.files.write("c:\\repo\\AGENTS.md", bytes("repo-rules"))
+      yield* machine.files.write("C:\\repo\\AGENTS.md", bytes("repo-rules"))
+      yield* machine.files.write("c:\\repo\\sub\\file.ts", bytes("a\n"))
+      yield* machine.files.write("C:\\repo\\other\\file2.ts", bytes("b\n"))
+      yield* machine.files.write("\\\\server\\share\\AGENTS.md", bytes("share-root"))
+      yield* machine.files.write("\\\\server\\share\\repo\\AGENTS.md", bytes("share-repo"))
+      yield* machine.files.write("\\\\server\\share\\repo\\sub\\file.ts", bytes("c\n"))
+
+      const session = yield* Session.Service
+      const registry = yield* Tool.Service
+      const sessionID = (yield* session.create({
+        location: Location.Ref.make({ directory: locationService.directory }),
+      })).id
+
+      yield* executeTool(registry, readCall(sessionID, "call-lower", "win-case:c:\\repo\\sub\\file.ts"))
+      expect(yield* synthetics(sessionID)).toHaveLength(1)
+
+      // Uppercase C: matches lowercase c: in the ledger without re-reading or re-injecting.
+      worker.received.length = 0
+      yield* executeTool(registry, readCall(sessionID, "call-upper", "win-case:C:\\repo\\other\\file2.ts"))
+      expect(yield* synthetics(sessionID)).toHaveLength(1)
+      const probed = worker.received.flatMap((msg) => (msg.type === "fs" && msg.call === "read" ? [msg.path] : []))
+      expect(probed).not.toContain("C:\\repo\\AGENTS.md")
+
+      // UNC share path walks up to \\server\share\ cleanly.
+      yield* executeTool(registry, readCall(sessionID, "call-unc", "win-case:\\\\server\\share\\repo\\sub\\file.ts"))
+      const afterUnc = yield* synthetics(sessionID)
+      expect(afterUnc).toHaveLength(2)
+      expect(afterUnc[1]!.text).toBe(
+        [
+          "Instructions from: win-case:\\\\server\\share\\repo\\AGENTS.md\nshare-repo",
+          "Instructions from: win-case:\\\\server\\share\\AGENTS.md\nshare-root",
+        ].join("\n\n"),
+      )
+    }),
+  )
+
+  it.live(
+    "does not re-inject the Location root AGENTS.md when reading a local file while cwd is on a paired machine",
+    () =>
+      Effect.gen(function* () {
+        const locationService = yield* Location.Service
+        const dir = locationService.directory
+        const rootPath = path.resolve(dir, "AGENTS.md")
+        const subPath = path.resolve(dir, "sub", "AGENTS.md")
+        yield* mkdir(path.dirname(subPath))
+        yield* writeAgents(rootPath, "local-root-rules")
+        yield* writeAgents(subPath, "local-sub-rules")
+        yield* Effect.promise(() => fs.writeFile(path.resolve(dir, "sub", "file.txt"), "local\n"))
+
+        const machines = yield* Machines.Service
+        const id = yield* machines.add("remote-cwd")
+        const worker = yield* makeWorker({ connect: (connection) => machines.connect(id, connection) }, undefined, {
+          os: "linux",
+          home: "/home/worker",
+        })
+        yield* worker.restore
+        const machine = yield* machines.get(id)
+
+        const session = yield* Session.Service
+        const registry = yield* Tool.Service
+        const sessionID = (yield* session.create({ location: Location.Ref.make({ directory: dir }) })).id
+
+        yield* executeTool(
+          registry,
+          readCall(sessionID, "call-local-with-remote-cwd", `local:${path.resolve(dir, "sub", "file.txt")}`),
+        ).pipe(
+          Effect.provideService(Environment.CurrentWorkingDirectory, {
+            absolute: AbsolutePath.make("/home/worker/x"),
+            environment: machine,
+          }),
+        )
+
+        const injected = yield* synthetics(sessionID)
+        expect(injected).toHaveLength(1)
+        expect(injected[0]!.text).toBe(`Instructions from: ${subPath}\nlocal-sub-rules`)
+        expect(injected[0]!.text).not.toContain("local-root-rules")
+      }),
+  )
+
+  it.live("discovers AGENTS.md on a paired POSIX machine and stops exclusive of a matching machine cwd", () =>
+    Effect.gen(function* () {
+      const locationService = yield* Location.Service
+      const machines = yield* Machines.Service
+      const id = yield* machines.add("pro")
+      const worker = yield* makeWorker({ connect: (connection) => machines.connect(id, connection) }, undefined, {
+        os: "linux",
+        home: "/home/worker",
+      })
+      yield* worker.restore
+      const machine = yield* machines.get(id)
+      yield* machine.files.write("/home/worker/code/opencode/AGENTS.md", bytes("opencode-root"))
+      yield* machine.files.write("/home/worker/code/opencode/packages/app/CLAUDE.md", bytes("app-claude"))
+      yield* machine.files.write("/home/worker/code/opencode/packages/app/src/foo.tsx", bytes("export const x = 1\n"))
+
+      const session = yield* Session.Service
+      const registry = yield* Tool.Service
+
+      // Without a cwd on pro, walks all ancestors on pro and injects both app/CLAUDE.md and opencode/AGENTS.md.
+      const s1 = (yield* session.create({ location: Location.Ref.make({ directory: locationService.directory }) })).id
+      yield* executeTool(registry, readCall(s1, "call-pro", "pro:~/code/opencode/packages/app/src/foo.tsx"))
+      const injected1 = yield* synthetics(s1)
+      expect(injected1).toHaveLength(1)
+      expect(injected1[0]!.text).toBe(
+        [
+          "Instructions from: pro:/home/worker/code/opencode/packages/app/CLAUDE.md\napp-claude",
+          "Instructions from: pro:/home/worker/code/opencode/AGENTS.md\nopencode-root",
+        ].join("\n\n"),
+      )
+
+      // With CurrentWorkingDirectory set to pro:/home/worker/code/opencode, stops exclusive of that cwd.
+      const s2 = (yield* session.create({ location: Location.Ref.make({ directory: locationService.directory }) })).id
+      yield* executeTool(registry, readCall(s2, "call-pro-cwd", "packages/app/src/foo.tsx")).pipe(
+        Effect.provideService(Environment.CurrentWorkingDirectory, {
+          absolute: AbsolutePath.make("/home/worker/code/opencode"),
+          environment: machine,
+        }),
+      )
+      const injected2 = yield* synthetics(s2)
+      expect(injected2).toHaveLength(1)
+      expect(injected2[0]!.text).toBe(
+        "Instructions from: pro:/home/worker/code/opencode/packages/app/CLAUDE.md\napp-claude",
+      )
+    }),
+  )
+
+  testEffect(Layer.empty).live(
+    "discovers subdirectory AGENTS.md on a wrk_ workspace Location without touching host disk",
+    () => {
+      const workspaceID = Workspace.ID.make("wrk_read_instr")
+      const workspaceEnv = Environment.workspace(workspaceID, Environment.makeMemoryDriver())
+      const wrkLayer = AppNodeBuilder.build(
+        LayerNode.group([
+          Database.node,
+          Bus.node,
+          SessionProjector.node,
+          SessionStore.node,
+          Session.node,
+          Location.node,
+          Environment.node,
+          FSUtil.node,
+          FileAccess.node,
+          readToolNode,
+          Tool.node,
+          PluginHooks.node,
+          SessionInstructions.node,
+          Skill.node,
+          Global.node,
+          Image.node,
+        ]),
+        [
+          Project.node.replace(globalProjectNode),
+          SessionExecution.node.replace(SessionExecution.noopLayer),
+          Environment.node.replace(Layer.succeed(Environment.Service, workspaceEnv)),
+          Location.node.replace(
+            Layer.succeed(
+              Location.Service,
+              Location.Service.of(location({ directory: AbsolutePath.make("/workspace"), workspaceID })),
+            ),
+          ),
+          Permission.node.replace(permission),
+          Config.node.replace(config),
+          Image.node.replace(imageLayer),
+        ],
+      )
+      return Effect.gen(function* () {
+        yield* workspaceEnv.files.write("/workspace/AGENTS.md", bytes("workspace-root"))
+        yield* workspaceEnv.files.write("/workspace/sub/AGENTS.md", bytes("workspace-sub"))
+        yield* workspaceEnv.files.write("/workspace/sub/file.ts", bytes("export const ok = true\n"))
+
+        const session = yield* Session.Service
+        const registry = yield* Tool.Service
+        const sessionID = (yield* session.create({
+          location: Location.Ref.make({ directory: AbsolutePath.make("/workspace"), workspaceID }),
+        })).id
+
+        yield* executeTool(registry, readCall(sessionID, "call-wrk", "sub/file.ts"))
+        const injected = yield* synthetics(sessionID)
+        expect(injected).toHaveLength(1)
+        expect(injected[0]!.text).toBe("Instructions from: /workspace/sub/AGENTS.md\nworkspace-sub")
+        expect(injected[0]!.description).toBe("Loaded sub/AGENTS.md")
+      }).pipe(Effect.provide(wrkLayer))
+    },
+  )
 })
