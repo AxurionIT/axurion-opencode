@@ -17,7 +17,7 @@ const app = (dir: string) =>
     Global.node.replace(Global.layerWith({ data: path.join(dir, "data"), config: path.join(dir, "config") })),
   ])
 
-// A PNG signature and IHDR, 3 by 2 pixels: enough for the type and the size.
+// A PNG signature and IHDR: enough for the type.
 const png = Uint8Array.of(
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 3, 0, 0, 0, 2,
 )
@@ -27,7 +27,7 @@ const text = (stream: Stream.Stream<Uint8Array>) =>
     Effect.map((chunks) => Buffer.concat([...chunks])),
   )
 
-it.effect("keeps small blobs in SQLite and large ones on disk, with what their bytes say", () =>
+it.effect("keeps small blobs in SQLite and large ones on disk", () =>
   Effect.gen(function* () {
     const dir = (yield* tmpdirScoped("opencode-blob-store-")).path
     yield* Effect.gen(function* () {
@@ -40,7 +40,6 @@ it.effect("keeps small blobs in SQLite and large ones on disk, with what their b
         name: "dot.png",
         mime: "image/png",
         bytes: 24,
-        size: { width: 3, height: 2 },
       })
 
       const large = new Uint8Array(BlobStore.INLINE + 10).fill(7)
@@ -60,7 +59,7 @@ it.effect("keeps small blobs in SQLite and large ones on disk, with what their b
       expect((yield* blobs.list({ cursor: second.cursor.previous })).data.map((blob) => blob.id)).toEqual([big.id])
 
       const updated = yield* blobs.update(image.id, { metadata: { starred: true } })
-      expect(updated).toMatchObject({ name: "dot.png", metadata: { starred: true }, size: { width: 3, height: 2 } })
+      expect(updated).toMatchObject({ type: "image", name: "dot.png", metadata: { starred: true } })
 
       // A large blob whose file is gone reads as missing.
       yield* Effect.promise(() => fs.rename(path.join(dir, "data", BlobStore.DIRECTORY, big.id), path.join(dir, "moved")))
@@ -101,7 +100,7 @@ it.effect("the upgrade gives files the old store wrote a row each", () =>
       const db = (yield* Database.Service).db
       yield* db.transaction((tx) => adoptLegacyBlobs(tx, blobs))
       const store = yield* BlobStore.Service
-      expect(yield* store.get(id)).toMatchObject({ id, type: "image", bytes: 24, size: { width: 3, height: 2 } })
+      expect(yield* store.get(id)).toMatchObject({ id, type: "image", mime: "image/png", bytes: 24 })
       expect((yield* text(yield* store.content(id))).equals(Buffer.from(png))).toBe(true)
       expect((yield* store.list()).data.map((blob) => blob.id)).toEqual([id])
     }).pipe(Effect.provide(app(dir)))

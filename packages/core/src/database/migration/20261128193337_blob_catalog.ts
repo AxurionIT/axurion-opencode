@@ -5,7 +5,6 @@ import { Effect, Schema } from "effect"
 import { Media } from "@opencode/ai/effect"
 import { BlobStore } from "@opencode/schema/blob-store"
 import { Global } from "@opencode/util/global"
-import { probe } from "../../blob-store/probe.js"
 import type { DatabaseMigration } from "../migration.js"
 
 const isID = Schema.is(BlobStore.ID)
@@ -50,7 +49,7 @@ export default migration
 
 /**
  * The store before `blob_v2` kept each blob as a file named by its ID, with no row. Gives each one a row, so videos
- * generated before the upgrade stay readable; their type and facts are read from the file as on a new write.
+ * generated before the upgrade stay readable; their type is read from the file as on a new write.
  */
 export function adoptLegacyBlobs(tx: Parameters<DatabaseMigration.Migration["up"]>[0], directory: string) {
   return Effect.gen(function* () {
@@ -68,11 +67,10 @@ export function adoptLegacyBlobs(tx: Parameters<DatabaseMigration.Migration["up"
               })
             const size = Number(info.size)
             const mime = Media.detectMediaType(yield* read(0, 64)) ?? "application/octet-stream"
-            const facts = yield* probe(mime, { size, read })
             const time = Math.round(info.mtimeMs)
             yield* tx.run(
-              sql`INSERT OR IGNORE INTO blob_v2 (id, mime, bytes, width, height, duration_ms, time_created, time_updated)
-                VALUES (${id}, ${mime}, ${size}, ${facts.width ?? null}, ${facts.height ?? null}, ${facts.durationMs ?? null}, ${time}, ${time})`,
+              sql`INSERT OR IGNORE INTO blob_v2 (id, mime, bytes, time_created, time_updated)
+                VALUES (${id}, ${mime}, ${size}, ${time}, ${time})`,
             )
           }),
         (handle) => Effect.promise(() => handle.close()),

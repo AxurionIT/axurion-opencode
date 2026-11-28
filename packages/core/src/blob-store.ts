@@ -12,7 +12,6 @@ import type { FileSystem } from "effect"
 import { Database } from "./database/database.js"
 import type { SessionSchema } from "./session/schema.js"
 import { BlobDataTable, BlobV2Table } from "./blob-store/sql.js"
-import { probe, type Source } from "./blob-store/probe.js"
 
 export const ID = BlobStore.ID
 export type ID = BlobStore.ID
@@ -221,19 +220,14 @@ const layer = Layer.effect(
       )
       const data = state.handle ? undefined : Buffer.concat(state.chunks)
       if (state.handle) yield* fs.rename(part, file(id)).pipe(Effect.mapError(unavailable))
-      const source: Source = data
-        ? { size: data.length, read: (offset, length) => Effect.succeed(data.subarray(offset, offset + length)) }
-        : {
-            size: state.bytes,
-            read: (offset, length) =>
-              readFile(id, { offset, length }).pipe(
-                Stream.runCollect,
-                Effect.map((chunks) => Buffer.concat([...chunks])),
-              ),
-          }
-      const head = yield* source.read(0, 64).pipe(Effect.mapError(unavailable))
+      const head = data
+        ? data.subarray(0, 64)
+        : yield* readFile(id, { offset: 0, length: 64 }).pipe(
+            Stream.runCollect,
+            Effect.map((chunks) => Buffer.concat([...chunks])),
+            Effect.mapError(unavailable),
+          )
       const mime = Media.detectMediaType(head) ?? options.mime ?? "application/octet-stream"
-      const facts = yield* probe(mime, source)
       const now = Date.now()
       const row: Row = {
         id,
@@ -241,9 +235,10 @@ const layer = Layer.effect(
         mime,
         bytes: state.bytes,
         name: options.name ?? null,
-        width: facts.width ?? null,
-        height: facts.height ?? null,
-        duration_ms: facts.durationMs ?? null,
+        // Read from the bytes in a follow-up; empty until then.
+        width: null,
+        height: null,
+        duration_ms: null,
         metadata: null,
         time_created: now,
         time_updated: now,
