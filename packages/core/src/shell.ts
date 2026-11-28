@@ -62,6 +62,7 @@ const LINE_START_SCAN_LIMIT = 1024 * 1024
 // Bounded per-command in-memory tail and remote flush chunk size (keeps remote builds O(1) RAM on workerd).
 const REMOTE_CHUNK_BYTES = 128 * 1024
 const REMOTE_FLUSH_DELAY = Duration.seconds(1)
+const TEARDOWN_CLEANUP_TIMEOUT = Duration.seconds(2)
 
 type Info = Shell.Info
 export type StopReason = "timeout" | "killed"
@@ -99,6 +100,7 @@ type Stored = typeof Stored.Type
 const decodeStored = Schema.decodeUnknownOption(Stored)
 
 type OutputStore = {
+  readonly remote?: boolean
   readonly size: () => Effect.Effect<number>
   readonly read: (start: number, length: number) => Effect.Effect<Buffer>
   readonly newlines: () => number | undefined
@@ -536,9 +538,19 @@ const makeRunPool = <E, Extra = {}>(options: {
   })
 
   const teardown = Effect.gen(function* () {
-    for (const run of runs.values()) yield* Deferred.interrupt(run.done)
+    const pending = Array.from(runs.values())
     runs.clear()
     exitOrder.length = 0
+    for (const run of pending) yield* Deferred.interrupt(run.done)
+    if (options.persistent) return
+    const remote = pending.filter((run) => run.process.output.remote)
+    if (remote.length === 0) return
+    // Best-effort cleanup of remote spilled files so closing a Location does not orphan logs on remote machines.
+    // Local files stay intact for Shell.cleanup's 7-day retention.
+    yield* Effect.forEach(remote, (run) => run.process.output.removeFile().pipe(Effect.ignore), {
+      concurrency: "unbounded",
+      discard: true,
+    }).pipe(Effect.timeoutOption(TEARDOWN_CLEANUP_TIMEOUT), Effect.asVoid)
   })
 
   return {
@@ -1181,6 +1193,7 @@ const createCapture = Effect.fnUntraced(function* (
 
   return {
     ...shared,
+    remote: true,
     read: (start: number, length: number) =>
       length <= 0 || start >= size
         ? Effect.succeed(Buffer.alloc(0))

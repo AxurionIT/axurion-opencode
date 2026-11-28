@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test"
 import path from "node:path"
-import { Cause, Deferred, Effect, Fiber, Layer, PlatformError, Queue, Sink, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, PlatformError, Queue, Sink, Stream } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import { ExitCode, makeHandle, ProcessId } from "effect/process/ChildProcessSpawner"
 import { TestClock } from "effect/testing"
@@ -116,9 +116,13 @@ describe("Shell unified lifecycle and remote output capture", () => {
   it.effect("escalates timeout SIGTERM to SIGKILL on spawned processes via unified lifecycle", () =>
     Effect.gen(function* () {
       const signals: string[] = []
+      const firstSignal = yield* Deferred.make<string>()
       const { env } = makeRemoteEnv("pro", {
         trapTerm: true,
-        onSignal: (sig) => signals.push(sig),
+        onSignal: (sig) => {
+          signals.push(sig)
+          Deferred.doneUnsafe(firstSignal, Exit.succeed(sig))
+        },
       })
 
       yield* Effect.gen(function* () {
@@ -132,7 +136,7 @@ describe("Shell unified lifecycle and remote output capture", () => {
         expect(info.status).toBe("running")
 
         yield* TestClock.adjust("100 millis")
-        for (let i = 0; i < 100 && signals.length < 1; i++) yield* Effect.yieldNow
+        expect(yield* Deferred.await(firstSignal)).toBe("SIGTERM")
         expect(signals).toEqual(["SIGTERM"])
         expect((yield* shell.get(info.id)).status).toBe("running")
 
@@ -536,6 +540,45 @@ describe("Shell unified lifecycle and remote output capture", () => {
         expect(yield* shell.get(first.id).pipe(Effect.flip)).toBeInstanceOf(Shell.NotFoundError)
         expect(yield* Environment.exists(env.files, firstPath)).toBe(false)
       }).pipe(Effect.provide(shellLayer()))
+    }),
+  )
+
+  it.live("cleans up remote spilled files on Location teardown without failing when remote delete errors", () =>
+    Effect.gen(function* () {
+      const clean = makeRemoteEnv("pro", {
+        chunks: [Buffer.from(Array.from({ length: 2050 }, (_, i) => `line ${i}\n`).join(""))],
+      })
+      const failing = makeRemoteEnv("broken", {
+        chunks: [Buffer.from(Array.from({ length: 2050 }, (_, i) => `err ${i}\n`).join(""))],
+      })
+      let failedRemoves = 0
+      const failingEnv: Environment.Interface = {
+        ...failing.env,
+        files: {
+          ...failing.env.files,
+          remove: (file) =>
+            Effect.sync(() => {
+              failedRemoves++
+            }).pipe(Effect.andThen(Effect.fail(new Environment.Failed({ path: file, cause: new Error("offline") })))),
+        },
+      }
+
+      const files = yield* Effect.gen(function* () {
+        const shell = yield* Shell.Service
+        const first = yield* shell.create({ command: "seq 2050", cwd: "/repo", environment: clean.env })
+        const second = yield* shell.create({ command: "seq 2050", cwd: "/repo", environment: failingEnv })
+        yield* shell.result(first)
+        yield* shell.result(second)
+        const firstPath = EnvironmentPath.parse(first.file)!.path
+        const secondPath = EnvironmentPath.parse(second.file)!.path
+        expect(yield* Environment.exists(clean.env.files, firstPath)).toBe(true)
+        expect(yield* Environment.exists(failing.env.files, secondPath)).toBe(true)
+        return { firstPath, secondPath }
+      }).pipe(Effect.provide(shellLayer()))
+
+      // Closing the Location scope removed the remote spilled file and tolerated the failing delete.
+      expect(yield* Environment.exists(clean.env.files, files.firstPath)).toBe(false)
+      expect(failedRemoves).toBe(1)
     }),
   )
 
