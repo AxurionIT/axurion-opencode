@@ -1844,24 +1844,54 @@ export type AutomationTriggerEvery = {
     tz: string?,
 }
 
---- A stored blob, such as a generated video or an uploaded image
-export type BlobID = string
-
-export type BlobInfo = {
+export type BlobAudio = {
+    type: "audio",
     id: BlobID,
     sessionID: SessionID?,
     mime: string,
     bytes: number,
     name: string?,
     metadata: BlobMetadata?,
-    width: number?,
-    height: number?,
+    time: {
+        created: number,
+        updated: number,
+    },
     durationMs: number?,
+}
+
+export type BlobFile = {
+    type: "file",
+    id: BlobID,
+    sessionID: SessionID?,
+    mime: string,
+    bytes: number,
+    name: string?,
+    metadata: BlobMetadata?,
     time: {
         created: number,
         updated: number,
     },
 }
+
+--- A stored blob, such as a generated video or an uploaded image
+export type BlobID = string
+
+export type BlobImage = {
+    type: "image",
+    id: BlobID,
+    sessionID: SessionID?,
+    mime: string,
+    bytes: number,
+    name: string?,
+    metadata: BlobMetadata?,
+    time: {
+        created: number,
+        updated: number,
+    },
+    size: BlobSize?,
+}
+
+export type BlobInfo = (BlobImage | BlobVideo | BlobAudio | BlobFile)
 
 --- Opaque pagination cursor returned as cursor.previous or cursor.next in the previous response.
 export type BlobListCursor = string
@@ -1875,6 +1905,28 @@ export type BlobListResponse = {
 }
 
 export type BlobMetadata = { [string]: any }
+
+--- Display size in pixels, rotation applied, read from the bytes when stored
+export type BlobSize = {
+    width: number,
+    height: number,
+}
+
+export type BlobVideo = {
+    type: "video",
+    id: BlobID,
+    sessionID: SessionID?,
+    mime: string,
+    bytes: number,
+    name: string?,
+    metadata: BlobMetadata?,
+    time: {
+        created: number,
+        updated: number,
+    },
+    size: BlobSize?,
+    durationMs: number?,
+}
 
 export type CommandInfo = {
     name: string,

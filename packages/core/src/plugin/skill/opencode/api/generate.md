@@ -60,7 +60,12 @@ Returns: `GenerateDecisionsResponse`
 
 ## Types
 
-- `Blob.Info`: `{ id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; width?: number; height?: number; durationMs?: number; time: { created, updated } }`
+- `Blob.Audio`: `{ type: "audio"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated }; durationMs?: number }`
+- `Blob.File`: `{ type: "file"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated } }`
+- `Blob.Image`: `{ type: "image"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated }; size?: Blob.Size }`
+- `Blob.Info`: `Blob.Image | Blob.Video | Blob.Audio | Blob.File`
+- `Blob.Size`: `{ width: number; height: number }` Display size in pixels, rotation applied, read from the bytes when stored
+- `Blob.Video`: `{ type: "video"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated }; size?: Blob.Size; durationMs?: number }`
 - `Generate.ChoiceAnswer`: `{ type: "choice"; name: string; choice: Generate.ChoiceValue; probabilities: { value, probability }[]; confidence: number }`
 - `Generate.ChoiceQuestion`: `{ type: "choice"; name: string; instructions: string; choices: { value, description }[] }` Pick one value from a fixed set
 - `Generate.ChoiceValue`: `string | boolean` Choice values are typed: true and "true" are different values

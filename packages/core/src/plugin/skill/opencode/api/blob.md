@@ -63,5 +63,10 @@ Returns: application/octet-stream
 
 ## Types
 
-- `Blob.Info`: `{ id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; width?: number; height?: number; durationMs?: number; time: { created, updated } }`
+- `Blob.Audio`: `{ type: "audio"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated }; durationMs?: number }`
+- `Blob.File`: `{ type: "file"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated } }`
+- `Blob.Image`: `{ type: "image"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated }; size?: Blob.Size }`
+- `Blob.Info`: `Blob.Image | Blob.Video | Blob.Audio | Blob.File`
 - `Blob.ListResponse`: `{ data: Blob.Info[]; cursor: { previous, next } }`
+- `Blob.Size`: `{ width: number; height: number }` Display size in pixels, rotation applied, read from the bytes when stored
+- `Blob.Video`: `{ type: "video"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated }; size?: Blob.Size; durationMs?: number }`

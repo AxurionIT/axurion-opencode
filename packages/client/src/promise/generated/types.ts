@@ -214,6 +214,8 @@ export type BlobID = string
 
 export type BlobMetadata = { [x: string]: JsonValue }
 
+export type BlobSize = { width: number; height: number }
+
 export type GenerateVideoErrorReason = "failed" | "cancelled" | "expired" | "unknown"
 
 export type GeneratePredicateAnswer = { type: "predicate"; name: string; probability: number }
@@ -788,17 +790,52 @@ export type ModelCost = {
 
 export type GenerateVideoRunning = { id: GenerateVideoID; status: "running" }
 
-export type BlobInfo = {
+export type BlobAudio = {
+  type: "audio"
   id: BlobID
   sessionID?: SessionID | undefined
   mime: string
   bytes: number
   name?: string | undefined
   metadata?: BlobMetadata | undefined
-  width?: number | undefined
-  height?: number | undefined
-  durationMs?: number | undefined
   time: { created: number; updated: number }
+  durationMs?: number | undefined
+}
+
+export type BlobFile = {
+  type: "file"
+  id: BlobID
+  sessionID?: SessionID | undefined
+  mime: string
+  bytes: number
+  name?: string | undefined
+  metadata?: BlobMetadata | undefined
+  time: { created: number; updated: number }
+}
+
+export type BlobImage = {
+  type: "image"
+  id: BlobID
+  sessionID?: SessionID | undefined
+  mime: string
+  bytes: number
+  name?: string | undefined
+  metadata?: BlobMetadata | undefined
+  time: { created: number; updated: number }
+  size?: BlobSize | undefined
+}
+
+export type BlobVideo = {
+  type: "video"
+  id: BlobID
+  sessionID?: SessionID | undefined
+  mime: string
+  bytes: number
+  name?: string | undefined
+  metadata?: BlobMetadata | undefined
+  time: { created: number; updated: number }
+  size?: BlobSize | undefined
+  durationMs?: number | undefined
 }
 
 export type GenerateVideoError = {
@@ -2346,12 +2383,7 @@ export type SessionMessageToolStateError1 = {
 
 export type GenerateVideoCreateResponse = { data: GenerateVideoRunning }
 
-export type GenerateVideoCompleted = { id: GenerateVideoID; status: "completed"; blobs: Array<BlobInfo> }
-
-export type BlobListResponse = {
-  data: Array<BlobInfo>
-  cursor: { previous?: BlobListCursor | undefined; next?: BlobListCursor | undefined }
-}
+export type BlobInfo = BlobImage | BlobVideo | BlobAudio | BlobFile
 
 export type GenerateDecisionAnswer =
   | GeneratePredicateAnswer
@@ -2883,7 +2915,12 @@ export type SessionMessageAssistantTool1 = {
   time: { created: number; ran?: number; completed?: number }
 }
 
-export type GenerateVideoJob = GenerateVideoRunning | GenerateVideoCompleted | GenerateVideoError
+export type GenerateVideoCompleted = { id: GenerateVideoID; status: "completed"; blobs: Array<BlobInfo> }
+
+export type BlobListResponse = {
+  data: Array<BlobInfo>
+  cursor: { previous?: BlobListCursor | undefined; next?: BlobListCursor | undefined }
+}
 
 export type GenerateDecisionResult = {
   answers: Array<GenerateDecisionAnswer>
@@ -3007,7 +3044,7 @@ export type SessionMessageAssistantContentEncoded =
   | SessionMessageAssistantReasoning1
   | SessionMessageAssistantTool1
 
-export type GenerateVideoGetResponse = { data: GenerateVideoJob }
+export type GenerateVideoJob = GenerateVideoRunning | GenerateVideoCompleted | GenerateVideoError
 
 export type GenerateDecisionsResponse = { data: GenerateDecisionResult }
 
@@ -3042,6 +3079,8 @@ export type SessionMessageContentUpdated = {
   location?: LocationRef
   data: { sessionID: SessionID; messageID: SessionMessageID; content: Array<SessionMessageAssistantContentEncoded> }
 }
+
+export type GenerateVideoGetResponse = { data: GenerateVideoJob }
 
 export type FormCreated = {
   id: EventID

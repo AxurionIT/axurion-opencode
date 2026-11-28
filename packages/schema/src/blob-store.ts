@@ -24,8 +24,13 @@ export const Metadata = Schema.Record(Schema.String, Schema.Json).annotate({ ide
 export type Metadata = typeof Metadata.Type
 export const METADATA_LIMIT = 100 * 1024
 
-export interface Info extends Schema.Schema.Type<typeof Info> {}
-export const Info = Schema.Struct({
+export const Size = Schema.Struct({ width: Schema.Finite, height: Schema.Finite }).annotate({
+  identifier: "Blob.Size",
+  description: "Display size in pixels, rotation applied, read from the bytes when stored",
+})
+export type Size = typeof Size.Type
+
+const base = {
   id: ID,
   sessionID: Schema.optional(SessionID).annotate({
     description: "The session the blob was made in. A label only: deleting the session keeps the blob.",
@@ -34,17 +39,27 @@ export const Info = Schema.Struct({
   bytes: Schema.Finite,
   name: Schema.optional(Schema.String),
   metadata: Schema.optional(Metadata),
-  width: Schema.optional(Schema.Finite).annotate({
-    description: "Display width in pixels of an image or video, read from the bytes when stored",
-  }),
-  height: Schema.optional(Schema.Finite).annotate({
-    description: "Display height in pixels of an image or video, read from the bytes when stored",
-  }),
-  durationMs: Schema.optional(Schema.Finite).annotate({
-    description: "Length of a video in milliseconds, read from the bytes when stored",
-  }),
   time: Schema.Struct({ created: Schema.Finite, updated: Schema.Finite }),
-}).annotate({ identifier: "Blob.Info" })
+}
+const duration = Schema.optional(Schema.Finite).annotate({
+  description: "Length in milliseconds, read from the bytes when stored. Missing when the headers don't say.",
+})
+const size = Schema.optional(Size).annotate({ description: "Missing when the headers don't say." })
+
+/** What the blob is, from its type: the facts read from its bytes depend on it. */
+export const Info = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("image"), ...base, size }).annotate({ identifier: "Blob.Image" }),
+  Schema.Struct({ type: Schema.Literal("video"), ...base, size, durationMs: duration }).annotate({
+    identifier: "Blob.Video",
+  }),
+  Schema.Struct({ type: Schema.Literal("audio"), ...base, durationMs: duration }).annotate({
+    identifier: "Blob.Audio",
+  }),
+  Schema.Struct({ type: Schema.Literal("file"), ...base }).annotate({ identifier: "Blob.File" }),
+])
+  .pipe(Schema.toTaggedUnion("type"))
+  .annotate({ identifier: "Blob.Info" })
+export type Info = typeof Info.Type
 
 const ListAnchor = Schema.Struct({
   sessionID: Schema.optional(SessionID),

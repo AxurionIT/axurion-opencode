@@ -18870,14 +18870,13 @@
         "required": ["_tag", "automationID", "message"],
         "additionalProperties": false
       },
-      "Blob.ID": {
-        "type": "string",
-        "pattern": "^blob_[0-9a-f]{12}[0-9A-Za-z]{14}$",
-        "description": "A stored blob, such as a generated video or an uploaded image"
-      },
-      "Blob.Info": {
+      "Blob.Audio": {
         "type": "object",
         "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["audio"]
+          },
           "id": {
             "$ref": "#/components/schemas/Blob.ID"
           },
@@ -18918,27 +18917,18 @@
               }
             ]
           },
-          "width": {
-            "anyOf": [
-              {
+          "time": {
+            "type": "object",
+            "properties": {
+              "created": {
                 "type": "number"
               },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Display width in pixels of an image or video, read from the bytes when stored"
-          },
-          "height": {
-            "anyOf": [
-              {
+              "updated": {
                 "type": "number"
-              },
-              {
-                "type": "null"
               }
-            ],
-            "description": "Display height in pixels of an image or video, read from the bytes when stored"
+            },
+            "required": ["created", "updated"],
+            "additionalProperties": false
           },
           "durationMs": {
             "anyOf": [
@@ -18949,7 +18939,58 @@
                 "type": "null"
               }
             ],
-            "description": "Length of a video in milliseconds, read from the bytes when stored"
+            "description": "Length in milliseconds, read from the bytes when stored. Missing when the headers don't say."
+          }
+        },
+        "required": ["type", "id", "mime", "bytes", "time"],
+        "additionalProperties": false
+      },
+      "Blob.File": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["file"]
+          },
+          "id": {
+            "$ref": "#/components/schemas/Blob.ID"
+          },
+          "sessionID": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Session.ID"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session the blob was made in. A label only: deleting the session keeps the blob."
+          },
+          "mime": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Blob.Metadata"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "time": {
             "type": "object",
@@ -18965,8 +19006,104 @@
             "additionalProperties": false
           }
         },
-        "required": ["id", "mime", "bytes", "time"],
+        "required": ["type", "id", "mime", "bytes", "time"],
         "additionalProperties": false
+      },
+      "Blob.ID": {
+        "type": "string",
+        "pattern": "^blob_[0-9a-f]{12}[0-9A-Za-z]{14}$",
+        "description": "A stored blob, such as a generated video or an uploaded image"
+      },
+      "Blob.Image": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["image"]
+          },
+          "id": {
+            "$ref": "#/components/schemas/Blob.ID"
+          },
+          "sessionID": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Session.ID"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session the blob was made in. A label only: deleting the session keeps the blob."
+          },
+          "mime": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Blob.Metadata"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "time": {
+            "type": "object",
+            "properties": {
+              "created": {
+                "type": "number"
+              },
+              "updated": {
+                "type": "number"
+              }
+            },
+            "required": ["created", "updated"],
+            "additionalProperties": false
+          },
+          "size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Blob.Size"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Missing when the headers don't say."
+          }
+        },
+        "required": ["type", "id", "mime", "bytes", "time"],
+        "additionalProperties": false
+      },
+      "Blob.Info": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Blob.Image"
+          },
+          {
+            "$ref": "#/components/schemas/Blob.Video"
+          },
+          {
+            "$ref": "#/components/schemas/Blob.Audio"
+          },
+          {
+            "$ref": "#/components/schemas/Blob.File"
+          }
+        ]
       },
       "Blob.ListCursor": {
         "type": "string",
@@ -19014,6 +19151,20 @@
       "Blob.Metadata": {
         "type": "object"
       },
+      "Blob.Size": {
+        "type": "object",
+        "properties": {
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          }
+        },
+        "required": ["width", "height"],
+        "additionalProperties": false,
+        "description": "Display size in pixels, rotation applied, read from the bytes when stored"
+      },
       "Blob.UpdatePayload": {
         "type": "object",
         "properties": {
@@ -19039,6 +19190,92 @@
             "description": "Replaces the blob's metadata. At most 100 KB as JSON."
           }
         },
+        "additionalProperties": false
+      },
+      "Blob.Video": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["video"]
+          },
+          "id": {
+            "$ref": "#/components/schemas/Blob.ID"
+          },
+          "sessionID": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Session.ID"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session the blob was made in. A label only: deleting the session keeps the blob."
+          },
+          "mime": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Blob.Metadata"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "time": {
+            "type": "object",
+            "properties": {
+              "created": {
+                "type": "number"
+              },
+              "updated": {
+                "type": "number"
+              }
+            },
+            "required": ["created", "updated"],
+            "additionalProperties": false
+          },
+          "size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Blob.Size"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Missing when the headers don't say."
+          },
+          "durationMs": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Length in milliseconds, read from the bytes when stored. Missing when the headers don't say."
+          }
+        },
+        "required": ["type", "id", "mime", "bytes", "time"],
         "additionalProperties": false
       },
       "BlobNotFoundErrorEncoded": {

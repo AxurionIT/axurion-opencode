@@ -150,7 +150,7 @@ it.live("uploads a blob, labels it with a session and edits its metadata", () =>
     })
     expect(created.status).toBe(200)
     const info = (yield* json(created)).data
-    expect(info).toMatchObject({ name: "clip.mp4", sessionID, mime: "video/mp4", bytes: 20 })
+    expect(info).toMatchObject({ type: "video", name: "clip.mp4", sessionID, mime: "video/mp4", bytes: 20 })
 
     const listed = yield* json(yield* call(`${base}/blob?sessionID=${sessionID}`))
     expect(listed.data).toEqual([info])

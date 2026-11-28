@@ -278,19 +278,23 @@ const layer = Layer.effect(
 
 type Row = typeof BlobV2Table.$inferSelect
 
+/** The row's columns are flat; which facts a blob has depends on its type. */
 function toInfo(row: Row): Info {
-  return {
+  const base = {
     id: row.id,
     ...(row.session_id === null ? {} : { sessionID: row.session_id }),
     mime: row.mime,
     bytes: row.bytes,
     ...(row.name === null ? {} : { name: row.name }),
     ...(row.metadata === null ? {} : { metadata: row.metadata }),
-    ...(row.width === null ? {} : { width: row.width }),
-    ...(row.height === null ? {} : { height: row.height }),
-    ...(row.duration_ms === null ? {} : { durationMs: row.duration_ms }),
     time: { created: row.time_created, updated: row.time_updated },
   }
+  const size = row.width === null || row.height === null ? {} : { size: { width: row.width, height: row.height } }
+  const duration = row.duration_ms === null ? {} : { durationMs: row.duration_ms }
+  if (row.mime.startsWith("image/")) return { type: "image", ...base, ...size }
+  if (row.mime.startsWith("video/")) return { type: "video", ...base, ...size, ...duration }
+  if (row.mime.startsWith("audio/")) return { type: "audio", ...base, ...duration }
+  return { type: "file", ...base }
 }
 
 /** Blobs need a local disk, which Durable Objects don't have. */

@@ -12,7 +12,7 @@ export interface Source {
   readonly read: (offset: number, length: number) => Effect.Effect<Uint8Array, unknown>
 }
 
-/** Image and WebM headers sit at the start; a JPEG's EXIF can push its size past a few KB. */
+/** Image, WebM, WAV and FLAC headers sit at the start; a JPEG's EXIF can push its size past a few KB. */
 const HEAD = 256 * 1024
 /** An MP4's `moov` holds the sample tables too, so it grows with the length of the video. */
 const BOX = 16 * 1024 * 1024
@@ -20,11 +20,14 @@ const BOX = 16 * 1024 * 1024
 /** Reads the facts it knows for the type, and none for a type it doesn't know or bytes it can't parse. */
 export const probe = (mime: string, source: Source): Effect.Effect<Facts> =>
   Effect.gen(function* () {
-    if (mime === "video/mp4" || mime === "video/quicktime") return movie(yield* topBox(source, "moov"))
+    if (mime === "video/mp4" || mime === "video/quicktime" || mime === "audio/mp4")
+      return movie(yield* topBox(source, "moov"))
     if (mime === "image/heic" || mime === "image/heif" || mime === "image/avif") return still(yield* topBox(source, "meta"))
-    if (!(mime.startsWith("image/") || mime === "video/webm")) return {}
+    if (!(mime.startsWith("image/") || mime === "video/webm" || mime === "audio/wav" || mime === "audio/flac")) return {}
     const head = yield* source.read(0, Math.min(source.size, HEAD))
     if (mime === "video/webm") return webm(head)
+    if (mime === "audio/wav") return wave(head, source.size)
+    if (mime === "audio/flac") return flac(head)
     return image(mime, head)
   }).pipe(Effect.catchCause(() => Effect.succeed({})))
 
@@ -182,6 +185,31 @@ function trackSize(data: DataView, start: number): Facts {
   const height = Math.round(data.getUint32(fields + 40) / 65536)
   const quarter = data.getInt32(fields) === 0 && data.getInt32(fields + 4) !== 0
   return quarter ? sized(height, width) : sized(width, height)
+}
+
+/** RIFF chunks up to `data`: its size over the byte rate from `fmt `. A `data` size past the file is cut to it. */
+function wave(bytes: Uint8Array, total: number): Facts {
+  const data = view(bytes)
+  let offset = 12
+  let rate = 0
+  while (offset + 8 <= bytes.length) {
+    const id = ascii(bytes, offset, offset + 4)
+    const size = data.getUint32(offset + 4, true)
+    if (id === "fmt ") rate = data.getUint32(offset + 16, true)
+    if (id === "data") {
+      const length = Math.min(size, total - offset - 8)
+      return rate > 0 && length > 0 ? { durationMs: Math.round((length * 1000) / rate) } : {}
+    }
+    offset += 8 + size + (size % 2)
+  }
+  return {}
+}
+
+/** STREAMINFO, the first metadata block: a 20-bit sample rate and a 36-bit count of samples. */
+function flac(bytes: Uint8Array): Facts {
+  const rate = (bytes[18]! << 12) | (bytes[19]! << 4) | (bytes[20]! >> 4)
+  const samples = (bytes[21]! & 0x0f) * 2 ** 32 + view(bytes).getUint32(22)
+  return rate > 0 && samples > 0 ? { durationMs: Math.round((samples * 1000) / rate) } : {}
 }
 
 const SEGMENT = 0x18538067
