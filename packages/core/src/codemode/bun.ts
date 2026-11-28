@@ -8,6 +8,7 @@ import { constants } from "os"
 import path from "path"
 import { fileURLToPath } from "url"
 import { Environment } from "../environment/index.js"
+import { EnvironmentPath } from "../environment/path.js"
 import { FileAccess } from "../file-access.js"
 import { FileMutation } from "../file-mutation.js"
 import { FileWrite } from "../file-write.js"
@@ -396,12 +397,13 @@ const glob = (host: Host, given: string, cwd: string, dot: boolean) =>
     const absolute = rules.isAbsolute(pattern)
     const fixed =
       (wild < 0 ? segments : segments.slice(0, wild)).join("/") || (absolute ? rules.parse(pattern).root : ".")
-    // Join against the cwd's absolute path, which keeps a UNC share whole, then name the machine in front. An absolute
-    // pattern stays on the machine `cwd` names too, so its listing never comes from this server.
-    const listing = absolute ? fixed : rules.join(directory.absolute, fixed)
+    // When `cwd` explicitly names a machine (e.g. `win:\\server\share\repo`), join against its resolved absolute path
+    // so UNC roots stay whole and absolute patterns stay on that machine. Otherwise keep the relative form so permission
+    // resources stay relative to the session's current directory.
+    const explicit = directory.machine !== undefined && EnvironmentPath.parse(cwd) !== undefined
+    const listing = absolute ? fixed : rules.join(explicit ? directory.absolute : cwd, fixed)
     const native = rules.sep === "\\" ? rules.normalize(listing) : listing
-    const base =
-      directory.machine === undefined ? native : ToolSearch.formatMachinePath(directory.machine, rules, native)
+    const base = explicit ? ToolSearch.formatMachinePath(directory.machine!, rules, native) : native
     const target = yield* host.access.resolve({ path: base, kind: "directory" })
     yield* host.access.authorizeExternal([target], host.context)
     yield* host.permission.assert({
