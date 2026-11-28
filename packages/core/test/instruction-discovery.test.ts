@@ -769,37 +769,62 @@ describe("ConfigInstructionPlugin.Plugin", () => {
     }),
   )
 
-  it.effect("skips non-local wrk_ workspaces at boot without reading files or subscribing to host watcher", () => {
-    const workspaceID = Workspace.ID.make("wrk_remote_skip_boot")
-    const reads: string[] = []
-    const base = Environment.workspace(workspaceID, Environment.makeMemoryDriver())
-    const workspaceEnv: Environment.Interface = {
-      ...base,
-      files: {
-        ...base.files,
-        read: (filepath, range) =>
-          Effect.sync(() => void reads.push(filepath)).pipe(Effect.andThen(base.files.read(filepath, range))),
-      },
-    }
-    return Effect.gen(function* () {
-      const discovery = yield* start()
-      const watcher = yield* Watcher.Test
-      expect(yield* discovery.list()).toEqual([])
-      expect((yield* readInitial(yield* discovery.load())).text).toBe("")
-      expect(yield* watcher.subscriptions()).toEqual([])
-      expect(reads).toEqual([])
-    }).pipe(
-      Effect.provide(
-        instructionLayer({
-          environmentLayer: Layer.succeed(Environment.Service, workspaceEnv),
-          locationServiceLayer: Layer.succeed(
-            Location.Service,
-            Location.Service.of(location({ directory: AbsolutePath.make("/workspace"), workspaceID })),
+  it.live("loads global and configured instructions on a wrk_ workspace while skipping eager project walk", () =>
+    tmpdirScoped().pipe(
+      Effect.flatMap((tmp) => {
+        const global = path.join(tmp.path, "global")
+        const home = path.join(tmp.path, "home")
+        const globalFile = path.join(global, "AGENTS.md")
+        const configuredFile = path.join(tmp.path, "custom.md")
+        const remote = "https://example.test/wrk-instructions.md"
+        const workspaceID = Workspace.ID.make("wrk_remote_global_configured")
+        const reads: string[] = []
+        const base = Environment.workspace(workspaceID, Environment.makeMemoryDriver())
+        const workspaceEnv: Environment.Interface = {
+          ...base,
+          files: {
+            ...base.files,
+            read: (filepath, range) =>
+              Effect.sync(() => void reads.push(filepath)).pipe(Effect.andThen(base.files.read(filepath, range))),
+          },
+        }
+        return Effect.gen(function* () {
+          yield* Effect.promise(async () => {
+            await fs.mkdir(global, { recursive: true })
+            await fs.writeFile(globalFile, "global-rules")
+            await fs.writeFile(configuredFile, "configured-rules")
+          })
+          const discovery = yield* start()
+          const watcher = yield* Watcher.Test
+          expect(yield* watcher.subscriptions()).toEqual([])
+          expect(reads).toEqual([])
+          expect((yield* readInitial(yield* discovery.load())).text).toBe(
+            [
+              `Instructions from: ${globalFile}\nglobal-rules`,
+              `Instructions from: ${configuredFile}\nconfigured-rules`,
+              `Instructions from: ${remote}\nremote-rules`,
+            ].join("\n\n"),
+          )
+        }).pipe(
+          Effect.provide(
+            instructionLayer({
+              config: global,
+              home,
+              instructions: [configuredFile, remote],
+              http: respond((url) =>
+                url === remote ? new Response("remote-rules") : new Response(null, { status: 404 }),
+              ),
+              environmentLayer: Layer.succeed(Environment.Service, workspaceEnv),
+              locationServiceLayer: Layer.succeed(
+                Location.Service,
+                Location.Service.of(location({ directory: AbsolutePath.make("/workspace"), workspaceID })),
+              ),
+            }),
           ),
-        }),
-      ),
-    )
-  })
+        )
+      }),
+    ),
+  )
 
   it.effect("degrades cleanly to [] on a bare workerd location with EnvironmentUnavailable", () =>
     Effect.gen(function* () {

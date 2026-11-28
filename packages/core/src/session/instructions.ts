@@ -92,6 +92,7 @@ export const discoverUp = Effect.fn("SessionInstructions.discoverUp")(function* 
   readonly stop?: string
   readonly names: ReadonlyArray<string>
   readonly exclude?: ReadonlySet<string>
+  readonly formatPath?: (filepath: string) => string
 }) {
   const outcomes = yield* Effect.forEach(
     ancestors(options.start, options.stop, options.environment.path),
@@ -101,6 +102,7 @@ export const discoverUp = Effect.fn("SessionInstructions.discoverUp")(function* 
         options.names
           .map((name) => options.environment.path.join(dir, name))
           .filter((target) => !options.exclude?.has(target)),
+        options.formatPath,
       ),
     { concurrency: "unbounded" },
   )

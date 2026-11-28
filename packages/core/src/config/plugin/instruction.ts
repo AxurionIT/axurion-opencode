@@ -9,6 +9,7 @@ import { Effect, FiberMap, PubSub, Semaphore, Stream } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { Config } from "../../config.js"
 import { Environment } from "../../environment/index.js"
+import { EnvironmentUnavailable } from "../../environment/unavailable.js"
 import { Watcher } from "../../filesystem/watcher.js"
 import { InstructionDiscovery } from "../../instruction-discovery.js"
 import { Instructions } from "../../instructions/index.js"
@@ -23,14 +24,11 @@ export const Plugin = define({
   id: "opencode.config.instruction",
   effect: Effect.fn(function* (ctx) {
     const discovery = yield* InstructionDiscovery.Service
-    // Non-local locations (remote workspaces, bare workerd) have no host filesystem to watch or scan
-    // eagerly at boot; SessionCwdInstructions loads their workspace instructions lazily per step.
-    const environment = yield* Environment.Service
-    if (!environment.local) return
     // Activate even when both discovery scopes are disabled: configured `instructions`
     // entries are explicit requests, not discovery.
     yield* Effect.gen(function* () {
       const config = yield* Config.Service
+      const environment = yield* Environment.Service
       const fs = yield* FSUtil.Service
       const global = yield* Global.Service
       const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
@@ -39,17 +37,24 @@ export const Plugin = define({
       const changes = yield* PubSub.sliding<string>(1)
       const watches = yield* FiberMap.make<string>()
       const lock = Semaphore.makeUnsafe(1)
+      const hasHostFiles = environment.spawner !== EnvironmentUnavailable.spawner
       const rules = environment.path
-      const start = yield* fs.resolve(location.directory)
-      const root = yield* fs.resolve(location.project.directory)
-      const home = yield* fs.resolve(global.home)
-      const project = discovery.project && containsDirectory(root, start)
-      const stop = containsDirectory(home, start) ? home : root
-      const globalFile = yield* fs.resolve(rules.join(global.config, "AGENTS.md"))
-      // ~/.claude/CLAUDE.md stands in for the global AGENTS.md when it is missing.
-      const claudeGlobalFile = yield* fs.resolve(rules.join(home, ".claude", "CLAUDE.md"))
+      const start = environment.local ? yield* fs.resolve(location.directory) : location.directory
+      const root = environment.local ? yield* fs.resolve(location.project.directory) : location.project.directory
+      const home = hasHostFiles ? yield* fs.resolve(global.home) : undefined
+      // Non-local locations (remote workspaces, bare workerd) skip the eager project walk and host
+      // watchers here; SessionCwdInstructions loads remote workspace instructions lazily per step.
+      const project = environment.local && discovery.project && containsDirectory(root, start)
+      const stop = home !== undefined && containsDirectory(home, start) ? home : root
       const names = InstructionDiscovery.filenames(discovery)
-      const globalFiles = discovery.claude ? [globalFile, claudeGlobalFile] : [globalFile]
+      // ~/.claude/CLAUDE.md stands in for the global AGENTS.md when it is missing.
+      const globalFiles =
+        home !== undefined
+          ? [
+              yield* fs.resolve(path.join(global.config, "AGENTS.md")),
+              ...(discovery.claude ? [yield* fs.resolve(path.join(home, ".claude", "CLAUDE.md"))] : []),
+            ]
+          : []
       const loaded: { current: Loaded } = { current: { type: "available", files: [] } }
       const configured: { sources: string[]; remote: Map<string, InstructionDiscovery.File> } = {
         sources: [],
@@ -59,22 +64,36 @@ export const Plugin = define({
       const publish = (update: Watcher.Update) => PubSub.publish(changes, update.path).pipe(Effect.asVoid)
       // The ancestor walk can reach the global file when the location sits
       // beneath the global config dir; global: false excludes it there too.
-      const candidates = [
-        ...(discovery.global ? globalFiles : []),
-        ...(project
-          ? SessionInstructions.ancestors(start, stop, rules)
-              .flatMap((directory) => names.map((name) => rules.join(directory, name)))
-              .filter((file) => discovery.global || !globalFiles.includes(file))
-          : []),
-      ]
+      const candidates = environment.local
+        ? [
+            ...(discovery.global ? globalFiles : []),
+            ...(project
+              ? SessionInstructions.ancestors(start, stop, rules)
+                  .flatMap((directory) => names.map((name) => rules.join(directory, name)))
+                  .filter((file) => discovery.global || !globalFiles.includes(file))
+              : []),
+          ]
+        : []
       for (const file of new Set(candidates)) {
         const updates = yield* watcher.subscribe({ path: file, type: "file" })
         yield* updates.pipe(Stream.runForEach(publish), Effect.forkScoped({ startImmediately: true }))
       }
 
+      // Host-local global and configured files live on this server, never inside a remote workspace sandbox.
+      const readHost = (filepath: string) =>
+        environment.local
+          ? SessionInstructions.readFile(environment, filepath)
+          : fs.isFile(filepath).pipe(
+              Effect.flatMap((ok) => (ok ? fs.readFileStringSafe(filepath) : Effect.undefined)),
+              Effect.map((content) =>
+                content === undefined ? undefined : new InstructionDiscovery.File({ path: filepath, content }),
+              ),
+            )
+
       const globalSource = Effect.fn("ConfigInstructionPlugin.globalSource")(function* () {
-        if (!discovery.global) return []
-        const found = yield* SessionInstructions.readFirst(environment, globalFiles)
+        if (!discovery.global || globalFiles.length === 0) return []
+        const outcomes = yield* Effect.forEach(globalFiles, readHost, { concurrency: "unbounded" })
+        const found = outcomes.find((outcome) => outcome !== undefined)
         return found instanceof InstructionDiscovery.File ? [found] : found === undefined ? [] : found
       })
 
@@ -123,14 +142,16 @@ export const Plugin = define({
             if (file) files.push(file)
             continue
           }
+          if (!hasHostFiles) continue
           for (const item of (yield* match(source)).toSorted()) {
             const resolved = yield* fs.resolve(item)
             if (watched.has(resolved)) continue
             watched.add(resolved)
-            const found = yield* SessionInstructions.readFile(environment, resolved)
+            const found = yield* readHost(resolved)
             if (found instanceof InstructionDiscovery.File) files.push(found)
           }
         }
+        if (!environment.local) return files
         for (const [key] of Array.from(watches)) if (!watched.has(key)) yield* FiberMap.remove(watches, key)
         for (const file of watched) {
           const updates = yield* watcher.subscribe({ path: file, type: "file" })

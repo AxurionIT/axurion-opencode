@@ -475,4 +475,74 @@ describe("SessionCwdInstructions", () => {
       }).pipe(Effect.provide(wrkLayer))
     },
   )
+
+  testEffect(Layer.empty).effect(
+    "loads all ancestor AGENTS.md files up to project root on a wrk_ location when cwd is nested",
+    () => {
+      const workspaceID = Workspace.ID.make("wrk_multi_ancestor")
+      const memory = Environment.workspace(workspaceID, Environment.makeMemoryDriver())
+      const state = { failApp: false }
+      const workspaceEnv: Environment.Interface = {
+        ...memory,
+        files: {
+          ...memory.files,
+          read: (filepath, range) =>
+            state.failApp && filepath.startsWith("/workspace/packages/app/")
+              ? Effect.fail(new Environment.Failed({ path: filepath, cause: new Error("transient") }))
+              : memory.files.read(filepath, range),
+        },
+      }
+      const wrkLayer = AppNodeBuilder.build(
+        LayerNode.group([Database.node, Environment.node, InstructionBuiltIns.node, SessionCwdInstructions.node]),
+        [
+          Environment.node.replace(Layer.succeed(Environment.Service, workspaceEnv)),
+          Location.node.replace(
+            Layer.succeed(
+              Location.Service,
+              Location.Service.of(
+                location(
+                  { directory: AbsolutePath.make("/workspace/packages/app"), workspaceID },
+                  { projectDirectory: AbsolutePath.make("/workspace") },
+                ),
+              ),
+            ),
+          ),
+          Global.node.replace(Global.layerWith({ config: temporary, tmp: temporary })),
+          Environments.node.replace(Layer.mock(Environments.Service, { ready: () => Effect.succeed(true) })),
+          InstructionDiscovery.node.replace(
+            Layer.mock(InstructionDiscovery.Service, { project: true, global: true, claude: true }),
+          ),
+        ],
+      )
+      return Effect.gen(function* () {
+        yield* memory.files.mkdir("/workspace/packages/app")
+        yield* memory.files.write("/workspace/AGENTS.md", bytes("workspace root rules"))
+        yield* memory.files.write("/workspace/packages/app/AGENTS.md", bytes("workspace app rules"))
+
+        // Both /workspace/packages/app/AGENTS.md and /workspace/AGENTS.md load in nearest-to-farthest order.
+        const both = yield* readInitial(yield* load(at(workspaceEnv, "/workspace/packages/app")))
+        expect(both.text).toContain(
+          [
+            "Instructions from: /workspace/packages/app/AGENTS.md\nworkspace app rules",
+            "Instructions from: /workspace/AGENTS.md\nworkspace root rules",
+          ].join("\n\n"),
+        )
+
+        // Same when cwd is unset (falls back to location.directory = /workspace/packages/app).
+        const fallback = yield* readInitial(yield* load(undefined))
+        expect(fallback.text).toContain(
+          [
+            "Instructions from: /workspace/packages/app/AGENTS.md\nworkspace app rules",
+            "Instructions from: /workspace/AGENTS.md\nworkspace root rules",
+          ].join("\n\n"),
+        )
+
+        // If one ancestor fails transiently on initial load, successfully read ancestors are preserved.
+        state.failApp = true
+        const partial = yield* readInitial(yield* load(at(workspaceEnv, "/workspace/packages/app")))
+        expect(partial.text).toContain("Instructions from: /workspace/AGENTS.md\nworkspace root rules")
+        expect(partial.text).not.toContain("workspace app rules")
+      }).pipe(Effect.provide(wrkLayer))
+    },
+  )
 })

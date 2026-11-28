@@ -17,11 +17,14 @@ import type { SessionSchema } from "./schema.js"
 import { InstructionStateTable } from "./sql.js"
 
 const key = Instructions.Key.make("core/cwd-instructions")
+const Value = Schema.Union([InstructionDiscovery.File, Schema.Array(InstructionDiscovery.File)])
+type Value = typeof Value.Type
 
 export interface Interface {
   /**
-   * Loads the working directory's own instruction file: AGENTS.md, or the CLAUDE.md that stands in
-   * for it. Skips when project discovery is off or when local InstructionDiscovery already covers the directory.
+   * Loads the working directory's own instruction file(s): AGENTS.md, or the CLAUDE.md that stands in
+   * for it. On non-local locations, walks ancestors up to `location.project.directory`. Skips when
+   * project discovery is off or when local InstructionDiscovery already covers the directory.
    */
   readonly load: (
     cwd: SessionCwd.Resolved | undefined,
@@ -31,14 +34,19 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/SessionCwdInstructions") {}
 
-const source = (read: Effect.Effect<InstructionDiscovery.File | Instructions.Unavailable | Instructions.Removed>) =>
-  Instructions.make<InstructionDiscovery.File>({
+const render = (value: Value) =>
+  (Array.isArray(value) ? value : [value])
+    .map((file) => `Instructions from: ${file.path}\n${file.content}`)
+    .join("\n\n")
+
+const source = (read: Effect.Effect<Value | Instructions.Unavailable | Instructions.Removed>) =>
+  Instructions.make<Value>({
     key,
-    codec: Schema.toCodecJson(InstructionDiscovery.File),
+    codec: Schema.toCodecJson(Value),
     read,
     render: {
-      initial: (file) => `Instructions from: ${file.path}\n${file.content}`,
-      changed: (_previous, file) => `Instructions from: ${file.path}\n${file.content}`,
+      initial: render,
+      changed: (_previous, current) => render(current),
       removed: () => "The previous working directory instructions no longer apply.",
     },
   })
@@ -74,24 +82,28 @@ const layer = Layer.effect(
 
     const read = (cwd: SessionCwd.Resolved, sessionID: SessionSchema.ID | undefined) =>
       Effect.gen(function* () {
-        const names = InstructionDiscovery.filenames(discovery)
-        const dirs =
+        const stop =
           !environment.local &&
           cwd.environment.id === environment.id &&
           containsDirectory(location.project.directory, cwd.absolute)
-            ? SessionInstructions.ancestors(cwd.absolute, location.project.directory, cwd.environment.path)
-            : [cwd.absolute]
-        const found = yield* SessionInstructions.readFirst(
-          cwd.environment,
-          dirs.flatMap((dir) => names.map((name) => cwd.environment.path.join(dir, name))),
-          (target) => SessionCwd.format(cwd, target, environment.id),
-        )
-        if (found instanceof InstructionDiscovery.File) return found
-        // On a transient error, preserve previously loaded instructions via `unavailable`, but return
-        // `removed` when nothing was loaded yet so an offline or removed machine never blocks the first step.
-        if (found === Instructions.unavailable)
-          return (yield* hasStoredInstructions(sessionID)) ? Instructions.unavailable : Instructions.removed
-        return Instructions.removed
+            ? location.project.directory
+            : cwd.absolute
+        const discovered = yield* SessionInstructions.discoverUp({
+          environment: cwd.environment,
+          start: cwd.absolute,
+          stop,
+          names: InstructionDiscovery.filenames(discovery),
+          formatPath: (target) => SessionCwd.format(cwd, target, environment.id),
+        })
+        if (discovered.unavailable) {
+          // On a transient error, preserve previously loaded instructions via `unavailable`; when nothing
+          // was loaded yet, keep any successfully read ancestor files or return `removed` so an offline
+          // or flaky environment never blocks the first step.
+          if (yield* hasStoredInstructions(sessionID)) return Instructions.unavailable
+          if (discovered.files.length === 0) return Instructions.removed
+        }
+        if (discovered.files.length === 0) return Instructions.removed
+        return discovered.files.length === 1 ? discovered.files[0] : discovered.files
       })
 
     return Service.of({
