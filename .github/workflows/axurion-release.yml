@@ -79,6 +79,7 @@ jobs:
             /axurion/branding.patch
             /axurion/scripts/
             /packages/cli/test/plugin-config-lifecycle.test.ts
+            /packages/cli/test/axurion-plugin-cycle.test.ts
           sparse-checkout-cone-mode: false
       - name: Prepare and verify patched sources
         id: source
@@ -101,27 +102,47 @@ jobs:
           git config --global user.email 'actions@users.noreply.github.com'
           bun run --cwd packages/tui test
           bun run --cwd packages/cli test
-      - name: Run Axurion plugin configuration lifecycle tests against selected source
+      - name: Run Axurion plugin contract tests against selected source
         env:
           GITHUB_ACTIONS: 'false'
         run: |
-          # Do not overwrite a future upstream test or follow a destination symlink.
+          # Do not overwrite upstream files or follow destination symlinks.
           python3 - <<'PY'
           from pathlib import Path
           import shutil
+          import subprocess
 
-          source = Path('packages/cli/test/plugin-config-lifecycle.test.ts')
           root = Path('upstream-source').resolve()
-          parent = root / 'packages/cli/test'
-          if source.is_symlink() or not source.is_file() or parent.resolve() != parent:
-              raise SystemExit('Invalid test source or upstream test directory')
-          with source.open('rb') as src, (parent / source.name).open('xb') as dst:
-              shutil.copyfileobj(src, dst)
+          files = [
+              Path('packages/cli/test/plugin-config-lifecycle.test.ts'),
+              Path('packages/cli/test/axurion-plugin-cycle.test.ts'),
+          ]
+          created = []
+          try:
+              for source in files:
+                  parent = root / source.parent
+                  if source.is_symlink() or not source.is_file():
+                      raise SystemExit(f'Invalid test source: {source}')
+                  if parent.resolve() != parent or not parent.is_dir():
+                      raise SystemExit(f'Invalid upstream test directory: {parent}')
+                  destination = root / source
+                  with source.open('rb') as src, destination.open('xb') as dst:
+                      created.append(destination)
+                      shutil.copyfileobj(src, dst)
+              for package, tests in [
+                  ('cli', ['test/plugin-config-lifecycle.test.ts', 'test/axurion-plugin-cycle.test.ts']),
+              ]:
+                  result = subprocess.run(
+                      ['bun', 'test', '--timeout', '30000', *tests],
+                      cwd=root / 'packages' / package,
+                  )
+                  if result.returncode:
+                      raise SystemExit('Axurion plugin contract check failed; the selected source may be incompatible. See test output above.')
+          finally:
+              for destination in reversed(created):
+                  destination.unlink(missing_ok=True)
           PY
-          trap 'rm -f "$GITHUB_WORKSPACE/upstream-source/packages/cli/test/plugin-config-lifecycle.test.ts"' EXIT
-          cd upstream-source/packages/cli
-          bun test --timeout 30000 test/plugin-config-lifecycle.test.ts
-        # The temporary test is not part of the independently reconstructed release commit.
+        # Temporary tests and fixture are not part of the independently reconstructed release commit.
       - name: Build all upstream Bun CLI targets and smoke-test Linux x64
         working-directory: upstream-source
         env:
