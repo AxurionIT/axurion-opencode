@@ -5,10 +5,50 @@ import { expect, test } from "bun:test"
 import { resolveThemeDocument } from "@opencode/theme/tui"
 import { ConfigProvider, useConfig, type Info } from "../../src/config"
 import { ThemeProvider, useTheme, useThemes } from "../../src/context/theme"
-import { getOpenCodeTheme, getOpenCodeClassicTheme } from "../../src/theme"
+import { DEFAULT_THEMES, getOpenCodeTheme, getOpenCodeClassicTheme, parseTheme } from "../../src/theme"
 import { emptyThemeSource, tmpdir } from "../fixture/fixture"
 import { TestTuiContexts } from "../fixture/tui-environment"
 import { createTuiResolvedConfig } from "../fixture/tui-runtime"
+
+test("defaults to vercel without saving a preference and keeps explicit selection", async () => {
+  await using temporary = await tmpdir()
+  let settings: Info = {}
+  let themes!: ReturnType<typeof useThemes>
+  let writes = 0
+  function Probe() {
+    themes = useThemes()
+    return null
+  }
+  const app = await testRender(() => (
+    <TestTuiContexts paths={{ state: temporary.path }}>
+      <ConfigProvider
+        config={createTuiResolvedConfig({ theme: { name: undefined } })}
+        service={{
+          get: async () => settings,
+          update: async (update) => {
+            writes++
+            update(settings)
+            return settings
+          },
+        }}
+      >
+        <ThemeProvider mode="dark" source={emptyThemeSource}>
+          <Probe />
+        </ThemeProvider>
+      </ConfigProvider>
+    </TestTuiContexts>
+  ), { width: 20, height: 2 })
+  try {
+    await app.renderOnce()
+    expect(themes.selected).toBe("vercel")
+    expect(writes).toBe(0)
+    expect(themes.set("opencode")).toBeTrue()
+    await app.renderOnce()
+    expect(themes.selected).toBe("opencode")
+  } finally {
+    app.renderer.destroy()
+  }
+})
 
 // OpenTUI emits palette again when an OSC reply arrives after its query ended at DA1.
 test("the system theme follows a palette reply that arrives after the query", async () => {
@@ -111,7 +151,7 @@ test("names the new theme opencode and the previous one opencode-classic", async
   }
 })
 
-test("removing theme or theme.name from config reverts to opencode", async () => {
+test("removing theme or theme.name from config reverts to vercel", async () => {
   await using temporary = await tmpdir()
   let settings: Info = { theme: { name: "gruvbox", mode: "light" } }
   let config!: ReturnType<typeof useConfig>
@@ -149,34 +189,34 @@ test("removing theme or theme.name from config reverts to opencode", async () =>
 
   try {
     await app.renderOnce()
-    const opencodeLight = resolveThemeDocument(getOpenCodeTheme(), "light").background.base
+    const vercelLight = resolveThemeDocument(parseTheme(DEFAULT_THEMES.vercel), "light").background.base
     expect(themes.selected).toBe("gruvbox")
     expect(themes.mode()).toBe("light")
-    expect(theme.background.base.equals(opencodeLight)).toBeFalse()
+    expect(theme.background.base.equals(vercelLight)).toBeFalse()
 
-    // Removing theme.name reverts to opencode while preserving pinned mode.
+    // Removing theme.name reverts to vercel while preserving pinned mode.
     await config.update((draft) => {
       delete draft.theme?.name
     })
     await app.renderOnce()
-    expect(themes.selected).toBe("opencode")
+    expect(themes.selected).toBe("vercel")
     expect(themes.mode()).toBe("light")
-    expect(theme.background.base.equals(opencodeLight)).toBeTrue()
+    expect(theme.background.base.equals(vercelLight)).toBeTrue()
 
-    // Re-applying a theme and removing the entire theme block also reverts to opencode.
+    // Re-applying a theme and removing the entire theme block also reverts to vercel.
     await config.update((draft) => {
       draft.theme = { name: "gruvbox", mode: "light" }
     })
     await app.renderOnce()
     expect(themes.selected).toBe("gruvbox")
-    expect(theme.background.base.equals(opencodeLight)).toBeFalse()
+    expect(theme.background.base.equals(vercelLight)).toBeFalse()
 
     await config.update((draft) => {
       delete draft.theme
     })
     await app.renderOnce()
-    expect(themes.selected).toBe("opencode")
-    expect(theme.background.base.equals(opencodeLight)).toBeTrue()
+    expect(themes.selected).toBe("vercel")
+    expect(theme.background.base.equals(vercelLight)).toBeTrue()
   } finally {
     app.renderer.destroy()
   }

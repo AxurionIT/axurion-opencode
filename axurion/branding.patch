@@ -94,6 +94,50 @@ index 2c3abc3cb0..1229dde98a 100644
          <For each={go.right.slice(1)}>
            {(line) => <box flexDirection="row">{renderLine(line, theme.text.base, true)}</box>}
          </For>
+diff --git a/packages/tui/src/context/theme.tsx b/packages/tui/src/context/theme.tsx
+index 97acd21853..18a95a5594 100644
+--- a/packages/tui/src/context/theme.tsx
++++ b/packages/tui/src/context/theme.tsx
+@@ -121,7 +121,7 @@ type ThemeContextValue = {
+ const [store, setStore] = createStore<State>({
+   mode: "dark",
+   lock: undefined,
+-  active: "opencode",
++  active: "vercel",
+   ready: false,
+ })
+ const [themeSources, setThemeSources] = createSignal(allThemes())
+@@ -144,7 +144,7 @@ const themeContext = createSimpleContext({
+         const mode = lock ?? renderer.themeMode ?? props.mode
+         draft.mode = mode
+         draft.lock = lock
+-        draft.active = config.theme?.name || "opencode"
++        draft.active = config.theme?.name || "vercel"
+         draft.ready = false
+       }),
+     )
+@@ -153,7 +153,7 @@ const themeContext = createSimpleContext({
+       on(
+         () => config.theme?.name,
+         (name) => {
+-          const theme = name || "opencode"
++          const theme = name || "vercel"
+           if (store.active === theme) return
+           setStore("active", theme)
+           if (theme === "system") refreshPalette()
+diff --git a/packages/tui/src/mini/theme.ts b/packages/tui/src/mini/theme.ts
+index bec598f691..950f8e21d5 100644
+--- a/packages/tui/src/mini/theme.ts
++++ b/packages/tui/src/mini/theme.ts
+@@ -286,7 +286,7 @@ export async function resolveRunTheme(
+     renderer.themeMode ??
+     (colors && terminalMode(colors)) ??
+     (config?.mode === "light" ? "light" : "dark")
+-  const name = config?.name ?? "opencode"
++  const name = config?.name ?? "vercel"
+   if (name === "system" && !colors) {
+     return mode === "light" ? RUN_THEME_FALLBACK_LIGHT : RUN_THEME_FALLBACK
+   }
 diff --git a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
 index 71e7b64339..18f5df3f1a 100644
 --- a/packages/tui/src/routes/home.tsx
@@ -107,3 +151,135 @@ index 71e7b64339..18f5df3f1a 100644
          </box>
          <box height={1} flexShrink={0} />
          <UpdateNotification width={logoWidth()} />
+diff --git a/packages/tui/test/context/theme.test.tsx b/packages/tui/test/context/theme.test.tsx
+index 95b9a22385..5fb356b6b7 100644
+--- a/packages/tui/test/context/theme.test.tsx
++++ b/packages/tui/test/context/theme.test.tsx
+@@ -5,11 +5,51 @@ import { expect, test } from "bun:test"
+ import { resolveThemeDocument } from "@opencode/theme/tui"
+ import { ConfigProvider, useConfig, type Info } from "../../src/config"
+ import { ThemeProvider, useTheme, useThemes } from "../../src/context/theme"
+-import { getOpenCodeTheme, getOpenCodeClassicTheme } from "../../src/theme"
++import { DEFAULT_THEMES, getOpenCodeTheme, getOpenCodeClassicTheme, parseTheme } from "../../src/theme"
+ import { emptyThemeSource, tmpdir } from "../fixture/fixture"
+ import { TestTuiContexts } from "../fixture/tui-environment"
+ import { createTuiResolvedConfig } from "../fixture/tui-runtime"
+
++test("defaults to vercel without saving a preference and keeps explicit selection", async () => {
++  await using temporary = await tmpdir()
++  let settings: Info = {}
++  let themes!: ReturnType<typeof useThemes>
++  let writes = 0
++  function Probe() {
++    themes = useThemes()
++    return null
++  }
++  const app = await testRender(() => (
++    <TestTuiContexts paths={{ state: temporary.path }}>
++      <ConfigProvider
++        config={createTuiResolvedConfig({ theme: { name: undefined } })}
++        service={{
++          get: async () => settings,
++          update: async (update) => {
++            writes++
++            update(settings)
++            return settings
++          },
++        }}
++      >
++        <ThemeProvider mode="dark" source={emptyThemeSource}>
++          <Probe />
++        </ThemeProvider>
++      </ConfigProvider>
++    </TestTuiContexts>
++  ), { width: 20, height: 2 })
++  try {
++    await app.renderOnce()
++    expect(themes.selected).toBe("vercel")
++    expect(writes).toBe(0)
++    expect(themes.set("opencode")).toBeTrue()
++    await app.renderOnce()
++    expect(themes.selected).toBe("opencode")
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
+ // OpenTUI emits palette again when an OSC reply arrives after its query ended at DA1.
+ test("the system theme follows a palette reply that arrives after the query", async () => {
+   await using temporary = await tmpdir()
+@@ -111,7 +151,7 @@ test("names the new theme opencode and the previous one opencode-classic", async
+   }
+ })
+
+-test("removing theme or theme.name from config reverts to opencode", async () => {
++test("removing theme or theme.name from config reverts to vercel", async () => {
+   await using temporary = await tmpdir()
+   let settings: Info = { theme: { name: "gruvbox", mode: "light" } }
+   let config!: ReturnType<typeof useConfig>
+@@ -149,34 +189,34 @@ test("removing theme or theme.name from config reverts to opencode", async () =>
+
+   try {
+     await app.renderOnce()
+-    const opencodeLight = resolveThemeDocument(getOpenCodeTheme(), "light").background.base
++    const vercelLight = resolveThemeDocument(parseTheme(DEFAULT_THEMES.vercel), "light").background.base
+     expect(themes.selected).toBe("gruvbox")
+     expect(themes.mode()).toBe("light")
+-    expect(theme.background.base.equals(opencodeLight)).toBeFalse()
++    expect(theme.background.base.equals(vercelLight)).toBeFalse()
+
+-    // Removing theme.name reverts to opencode while preserving pinned mode.
++    // Removing theme.name reverts to vercel while preserving pinned mode.
+     await config.update((draft) => {
+       delete draft.theme?.name
+     })
+     await app.renderOnce()
+-    expect(themes.selected).toBe("opencode")
++    expect(themes.selected).toBe("vercel")
+     expect(themes.mode()).toBe("light")
+-    expect(theme.background.base.equals(opencodeLight)).toBeTrue()
++    expect(theme.background.base.equals(vercelLight)).toBeTrue()
+
+-    // Re-applying a theme and removing the entire theme block also reverts to opencode.
++    // Re-applying a theme and removing the entire theme block also reverts to vercel.
+     await config.update((draft) => {
+       draft.theme = { name: "gruvbox", mode: "light" }
+     })
+     await app.renderOnce()
+     expect(themes.selected).toBe("gruvbox")
+-    expect(theme.background.base.equals(opencodeLight)).toBeFalse()
++    expect(theme.background.base.equals(vercelLight)).toBeFalse()
+
+     await config.update((draft) => {
+       delete draft.theme
+     })
+     await app.renderOnce()
+-    expect(themes.selected).toBe("opencode")
+-    expect(theme.background.base.equals(opencodeLight)).toBeTrue()
++    expect(themes.selected).toBe("vercel")
++    expect(theme.background.base.equals(vercelLight)).toBeTrue()
+   } finally {
+     app.renderer.destroy()
+   }
+diff --git a/packages/tui/test/mini/theme.test.ts b/packages/tui/test/mini/theme.test.ts
+index 5a4bbc7e1f..a4585a1972 100644
+--- a/packages/tui/test/mini/theme.test.ts
++++ b/packages/tui/test/mini/theme.test.ts
+@@ -155,7 +155,7 @@ test.each(["light", "dark"] as const)("uses shared %s defaults and named built-i
+   for (const name of [undefined, "opencode", "tokyonight"] as const) {
+     const theme = await resolveRunTheme(renderer({ colors }), { name, mode })
+     const expected = resolveThemeDocument(
+-      name === undefined || name === "opencode" ? getOpenCodeTheme() : parseTheme(DEFAULT_THEMES[name]),
++      name === "opencode" ? getOpenCodeTheme() : parseTheme(DEFAULT_THEMES[name ?? "vercel"]),
+       mode,
+     )
+     try {
+@@ -355,7 +355,7 @@ test("uses refreshed background brightness rather than stale mode or ANSI slot z
+ })
+
+ test.each(["light", "dark"] as const)("follows physical %s mode over opposite configuration", async (mode) => {
+-  const expected = resolveThemeDocument(getOpenCodeTheme(), mode)
++  const expected = resolveThemeDocument(parseTheme(DEFAULT_THEMES.vercel), mode)
+   for (const fail of [false, true]) {
+     const theme = await resolveRunTheme(renderer({ colors: terminalColors({}, mode), themeMode: mode, fail }), {
+       mode: mode === "light" ? "dark" : "light",

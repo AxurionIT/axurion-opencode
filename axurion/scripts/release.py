@@ -18,7 +18,11 @@ FORK_ID = "1476111619"
 BRANCH = "axurion-v2"
 UPSTREAM = "anomalyco/opencode"
 PATCH = "axurion/branding.patch"
-PATCH_PATHS = frozenset({"packages/tui/src/component/logo.tsx", "packages/tui/src/routes/home.tsx"})
+PATCH_PATHS = frozenset({
+    "packages/tui/src/component/logo.tsx", "packages/tui/src/routes/home.tsx",
+    "packages/tui/src/context/theme.tsx", "packages/tui/src/mini/theme.ts",
+    "packages/tui/test/context/theme.test.tsx", "packages/tui/test/mini/theme.test.ts",
+})
 SOURCE = Path("upstream-source")
 ASSETS = Path("release-assets")
 TARGETS = (
@@ -183,7 +187,7 @@ def apply_and_commit(destination, upstream, patch):
         require(fields[0:2] == [b":100644", b"100644"] and fields[4:] == [b"M"],
                 "Branding patch can only edit existing regular files without changing their mode")
         paths.add(path.decode("utf-8"))
-    require(paths == PATCH_PATHS, "Branding patch must modify exactly the two approved TUI files")
+    require(paths == PATCH_PATHS, "Branding patch must modify exactly the approved TUI files")
     tree = git("write-tree", cwd=destination).decode().strip()
     # Stable author/committer metadata lets the privileged job independently recreate the exact built commit.
     date = git("show", "-s", "--format=%ct", upstream, cwd=destination).decode().strip() + " +0000"
