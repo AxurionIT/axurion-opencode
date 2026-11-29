@@ -121,7 +121,7 @@ type ThemeContextValue = {
 const [store, setStore] = createStore<State>({
   mode: "dark",
   lock: undefined,
-  active: "opencode",
+  active: "vercel",
   ready: false,
 })
 const [themeSources, setThemeSources] = createSignal(allThemes())
@@ -144,7 +144,7 @@ const themeContext = createSimpleContext({
         const mode = lock ?? renderer.themeMode ?? props.mode
         draft.mode = mode
         draft.lock = lock
-        draft.active = config.theme?.name || "opencode"
+        draft.active = config.theme?.name || "vercel"
         draft.ready = false
       }),
     )
@@ -153,7 +153,7 @@ const themeContext = createSimpleContext({
       on(
         () => config.theme?.name,
         (name) => {
-          const theme = name || "opencode"
+          const theme = name || "vercel"
           if (store.active === theme) return
           setStore("active", theme)
           if (theme === "system") refreshPalette()
