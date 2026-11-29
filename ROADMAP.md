@@ -4,11 +4,19 @@
 
 A avaliação de 29/11/2026 usa a release `axurion-v2.4.2` e compara amostras com o OpenCode oficial `v2.4.2`; não estabelece compatibilidade com todo o catálogo. O ciclo npm de instalação, listagem, detecção e aplicação de atualização e remoção foi verificado com registry local isolado. O Context7 `0.2.2` foi instalado e ativado; seu MCP retornou `needs_auth` no ambiente sem conta.
 
-| Plataforma | Estado da validação de plugins |
-| --- | --- |
-| Linux x64 | Validado para os casos acima no binário publicado; não para todo plugin ou superfície. |
-| macOS | Pendente. |
-| Windows | Pendente. |
+| Caso / superfície | Evidência existente | Limite / situação |
+| --- | --- | --- |
+| Linux x64, binário publicado | Ciclo npm com registry local; Context7 0.2.2 instalado e ativado. | OAuth e consulta real pendentes; não cobre todo plugin. |
+| Git local, Linux x64 | Pacote pronto com SHA completo. | GitHub bem-sucedido, preparo e ciclo de release completos pendentes. |
+| TUI, Linux x64 | Fixture local renderizou um slot. | Captura PTY repetida inconclusiva; plugin TUI de terceiros pendente. |
+| macOS e Windows | Não validados nesse ensaio. | Pendentes. |
+| Desktop / GUI | Release Axurion distribui apenas CLI. | Cliente Desktop compatível e plugin GUI pendentes. |
+
+A suíte `packages/cli/test/axurion-plugin-cycle.test.ts` exercita registry npm em loopback e Git local, incluindo `list`, `check`, atualização de `@latest` e de branch Git, remoção e versão exata que permanece fixada. `plugin-config-lifecycle.test.ts` verifica preservação de comentários e chaves JSONC. O CI e o gate de release incluem essas suítes, mas sua execução no GitHub ainda não foi verificada.
+
+O ensaio headless com fixture que registra skill e MCP passou uma vez, mas falhou em repetição com MCP em `pending`; a causa não foi isolada. Foi excluído do gate para evitar intermitência. Portanto, ativação conjunta de skill/MCP e recarga após add/remove no mesmo processo continuam **não validadas automaticamente**. Isso não substitui a validação manual de OAuth, consulta real ao Context7 ou renderização TUI.
+
+Passos manuais para autenticação, consulta real e TUI estão no [README](README.md#verificação-manual-context7-e-tui). Registre resultados por plataforma e versão somente após executar e verificar os ensaios.
 
 Pendências de validação e investigação:
 
