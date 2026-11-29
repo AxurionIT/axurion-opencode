@@ -5,21 +5,64 @@ import { useTheme } from "../context/theme"
 import { tint } from "../theme/color"
 import { go, logo } from "../logo"
 
-// Axurion's A and rising stroke, quantized from the brand SVG to terminal cells.
-// Keep the upstream home logo's 4×3, 19×7 and 39×4 footprints.
-const axurion = {
-  compact: [" ▄  ", "▟█▟▀", "▀▘▝▘"],
-  stacked: [
-    "       ▗▙",
-    "      ▗██▙",
-    "     ▗██▜█▙   ▄▄▞▘",
-    "    ▗██▘  ▄▟█▀▀",
-    "   ▟▀  ▄██▛  ▄",
-    "   ▄█▛▀▘   ▀█▙",
-    " ▗▀▘          ▘",
-  ].map((line) => line.padEnd(19)),
-  wide: ["    ▟▙", "  ▗▟▛▜▙  ▗▄▞", " ▗█▛ ▄▄▛▀▘", "▄▛▀▀▀▘  ▀▙"].map((line) => `             ${line}`.padEnd(39)),
-}
+// Braille art generated from the Axurion SVG. Change 44 to 36 to prefer the smaller mark.
+const axurionPreferredWidth: number = 44
+const axurion = [
+  {
+    width: 44,
+    lines: [
+      "                ⢀⣼⡄",
+      "               ⢀⣾⣿⣿⣄",
+      "              ⢠⣾⣿⣿⣿⣿⣆",
+      "             ⢠⣿⣿⣿⣿⣿⣿⣿⣦",
+      "            ⣠⣿⣿⣿⣿⣿⣿⣿⣿⣿⣧                ⢀⣠⠴⠊",
+      "           ⣰⣿⣿⣿⣿⣿⡿⣿⣿⣿⣿⣿⣧⡀         ⢀⣀⣤⣶⡿⠛⠁",
+      "          ⣴⣿⣿⣿⣿⣿⡟ ⠹⣿⣿⣿⣿⣿⡷    ⣀⣠⣤⣶⣾⣿⡿⠟⠁",
+      "         ⣼⣿⣿⣿⣿⣿⠏   ⠙⠟⠋⠉⢀⣀⣤⣴⣾⣿⣿⣿⣿⡿⠛⠁",
+      "       ⢀⣾⣿⣿⣿⣿⣿⠏   ⢀⣠⣤⣶⣿⣿⣿⣿⣿⣿⣿⠟⠋⠁",
+      "      ⢀⣾⣿⣿⣿⠿⠛⠁⣀⣤⣶⣾⣿⣿⣿⣿⣿⣿⣿⠿⠛⢉⡀",
+      "     ⢠⣾⡿⠟⠋⢀⣠⣶⣿⣿⣿⣿⣿⣿⣿⣿⠿⠛⠉⣠⣴⣾⣿⣿⡄",
+      "    ⢠⠟⠋⢀⣠⣶⣿⣿⣿⣿⣿⣿⡿⠟⠛⠉   ⠻⣿⣿⣿⣿⣿⣿⣄",
+      "     ⣀⣴⣿⣿⣿⣿⣿⡿⠟⠋⠁        ⠙⠿⣿⣿⣿⣿⣿⣆",
+      "   ⣠⣾⣿⣿⣿⠿⠛⠋⠁               ⠉⠙⠻⢿⣿⣆",
+      " ⢀⣴⣿⠿⠛⠉                        ⠈⠉⠃",
+      "⠠⠟⠋",
+    ].map((line) => line.padEnd(44)),
+  },
+  {
+    width: 36,
+    lines: [
+      "             ⢀⣶⡀",
+      "            ⢠⣿⣿⣿⡄",
+      "           ⣠⣿⣿⣿⣿⣿⡄",
+      "          ⣰⣿⣿⣿⣿⣿⣿⣿⣆             ⢀⣠⠔",
+      "         ⣴⣿⣿⣿⣿⢿⣿⣿⣿⣿⣆        ⣀⣤⣴⠾⠋",
+      "        ⣼⣿⣿⣿⣿⠏ ⠻⣿⣿⡿⠿⠂ ⣀⣠⣤⣶⣾⣿⠿⠋⠁",
+      "      ⢀⣾⣿⣿⣿⣿⠃   ⢉⣀⣤⣴⣶⣿⣿⣿⣿⠟⠋⠁",
+      "     ⢀⣾⣿⣿⡿⠟⠃⣀⣤⣴⣾⣿⣿⣿⣿⣿⠿⠛⠉",
+      "    ⢠⣿⠿⠛⢁⣠⣶⣿⣿⣿⣿⣿⣿⠿⠛⢉⣠⣶⣿⣷⡀",
+      "   ⠠⠛⢁⣠⣾⣿⣿⣿⣿⡿⠟⠛⠉   ⢻⣿⣿⣿⣿⣷⡀",
+      "   ⢀⣴⣿⣿⣿⡿⠟⠋⠁        ⠉⠛⠿⣿⣿⣷⡄",
+      " ⢀⣴⣿⡿⠟⠋⠁                ⠈⠙⠻⠄",
+      "⠠⠟⠋⠁",
+    ].map((line) => line.padEnd(36)),
+  },
+  {
+    width: 24,
+    lines: [
+      "        ⢀⣼⡄",
+      "       ⢀⣾⣿⣿⡄",
+      "      ⢀⣾⣿⣿⣿⣿⣄        ⣀⠤",
+      "     ⢠⣿⣿⣿⠋⢿⣿⣿⡆  ⣀⣤⣴⡾⠛⠁",
+      "    ⢠⣿⣿⣿⠃ ⢈⣉⣤⣶⣾⣿⠿⠛⠁",
+      "   ⣠⣿⠿⢋⣡⣴⣾⣿⣿⡿⠟⣋⣄",
+      "  ⠰⢋⣠⣾⣿⣿⡿⠟⠋⠁⠐⣿⣿⣿⣆",
+      " ⢀⣴⣿⠿⠛⠉      ⠈⠉⠛⠿⣧",
+      "⠠⠟⠋",
+    ].map((line) => line.padEnd(24)),
+  },
+  { width: 12, lines: ["    ⣼⣆", "  ⢀⣾⡟⠿⠆⣀⣠⠤⠒", " ⠠⢟⣫⣴⠾⢛⣭⡀", "⠠⠞⠋⠉  ⠈⠉⠓"].map((line) => line.padEnd(12)) },
+]
 
 export function Logo(props: { axurion?: boolean }) {
   const theme = useTheme()
@@ -67,13 +110,22 @@ export function Logo(props: { axurion?: boolean }) {
 
   return (
     <box>
-      {dimensions().height < 12 ? null : props.axurion ? (
+      {props.axurion ? (
         <For
-          each={dimensions().width < 22 ? axurion.compact : dimensions().width < 44 ? axurion.stacked : axurion.wide}
+          each={
+            axurion.find(
+              (mark) =>
+                mark.width <= axurionPreferredWidth &&
+                mark.width <= dimensions().width - (dimensions().width < 44 ? 2 : 4) &&
+                mark.lines.length + 10 <= dimensions().height,
+            )?.lines ?? []
+          }
         >
-          {(line) => <box flexDirection="row">{renderLine(line, theme.text.base, true)}</box>}
+          {(line) => (
+            <box flexDirection="row">{renderLine(line, tint(theme.background.base, theme.text.base, 0.2), false)}</box>
+          )}
         </For>
-      ) : dimensions().width < 22 ? (
+      ) : dimensions().height < 12 ? null : dimensions().width < 22 ? (
         <For each={go.right.slice(1)}>
           {(line) => <box flexDirection="row">{renderLine(line, theme.text.base, true)}</box>}
         </For>

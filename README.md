@@ -14,11 +14,12 @@
 Este é um fork mínimo de [anomalyco/opencode](https://github.com/anomalyco/opencode),
 baseado na release estável `v2.4.2`. A única alteração no aplicativo é a marca
 Axurion na tela inicial do terminal: o **A** atravessado por um traço diagonal
-ascendente, desenhado com caracteres de bloco da TUI a partir da referência
-vetorial. A arte usa o tema do terminal e preserva as dimensões e os pontos de
-quebra do layout original. As demais telas e o comportamento do OpenCode não
-mudam. O histórico, a licença [MIT](LICENSE) e os créditos originais são
-preservados.
+ascendente, desenhado com caracteres Unicode Braille a partir da referência
+vetorial. A cor mistura 20% do texto com o fundo do tema; a marca se adapta ao
+espaço disponível. O tamanho preferido é de 44 colunas: para usar 36, altere
+`axurionPreferredWidth` em `packages/tui/src/component/logo.tsx` e regenere o
+patch. As demais telas e o comportamento do OpenCode não mudam. O histórico, a
+licença [MIT](LICENSE) e os créditos originais são preservados.
 
 ### Testar sem substituir a instalação atual
 
