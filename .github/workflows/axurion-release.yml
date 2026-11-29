@@ -78,6 +78,7 @@ jobs:
           sparse-checkout: |
             /axurion/branding.patch
             /axurion/scripts/
+            /packages/cli/test/plugin-config-lifecycle.test.ts
           sparse-checkout-cone-mode: false
       - name: Prepare and verify patched sources
         id: source
@@ -100,6 +101,27 @@ jobs:
           git config --global user.email 'actions@users.noreply.github.com'
           bun run --cwd packages/tui test
           bun run --cwd packages/cli test
+      - name: Run Axurion plugin configuration lifecycle tests against selected source
+        env:
+          GITHUB_ACTIONS: 'false'
+        run: |
+          # Do not overwrite a future upstream test or follow a destination symlink.
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          source = Path('packages/cli/test/plugin-config-lifecycle.test.ts')
+          root = Path('upstream-source').resolve()
+          parent = root / 'packages/cli/test'
+          if source.is_symlink() or not source.is_file() or parent.resolve() != parent:
+              raise SystemExit('Invalid test source or upstream test directory')
+          with source.open('rb') as src, (parent / source.name).open('xb') as dst:
+              shutil.copyfileobj(src, dst)
+          PY
+          trap 'rm -f "$GITHUB_WORKSPACE/upstream-source/packages/cli/test/plugin-config-lifecycle.test.ts"' EXIT
+          cd upstream-source/packages/cli
+          bun test --timeout 30000 test/plugin-config-lifecycle.test.ts
+        # The temporary test is not part of the independently reconstructed release commit.
       - name: Build all upstream Bun CLI targets and smoke-test Linux x64
         working-directory: upstream-source
         env:
