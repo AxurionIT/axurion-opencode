@@ -1,5 +1,23 @@
 # Roadmap Axurion OpenCode
 
+## Plugins — validação e próximos passos (Issue #1)
+
+A avaliação de 29/11/2026 usa a release `axurion-v2.4.2` e compara amostras com o OpenCode oficial `v2.4.2`; não estabelece compatibilidade com todo o catálogo. O ciclo npm de instalação, listagem, detecção e aplicação de atualização e remoção foi verificado com registry local isolado. O Context7 `0.2.2` foi instalado e ativado; seu MCP retornou `needs_auth` no ambiente sem conta.
+
+| Plataforma | Estado da validação de plugins |
+| --- | --- |
+| Linux x64 | Validado para os casos acima no binário publicado; não para todo plugin ou superfície. |
+| macOS | Pendente. |
+| Windows | Pendente. |
+
+Pendências de validação e investigação:
+
+- Autenticar o Context7 e executar uma consulta real. Validar um plugin TUI de terceiros; a fixture local renderizou um slot, mas a repetição da captura PTY ficou inconclusiva. Validar GUI com cliente Desktop compatível; a release Axurion distribui apenas CLI.
+- Reproduzir npm, Git sem preparo e Git com preparo no ciclo de release, incluindo atualização efetiva, preservação JSONC, recarga assíncrona, coexistência com OpenCode oficial e isolamento de credenciais. Git local com pacote pronto e SHA completo foi validado; instalação GitHub bem-sucedida permanece pendente.
+- `github:lay-wang/opencode-plugin-market`, commit `c15458657487b167f9464aed9c298cf21bf04dff`, falhou na preparação Git tanto no Axurion quanto no oficial `v2.4.2` Linux x64. A preparação chamou o executável OpenCode com flags de npm, rejeitadas pela CLI. Investigar a seleção do executável e reavaliar na próxima versão upstream antes de propor qualquer patch; nenhum patch foi aplicado.
+- A descoberta usa somente o link público do [OpenDock](https://www.opendock.net/), sem integração. Busca integrada é uma possibilidade futura, dependente de aprovação arquitetural e confirmação dos termos e da estabilidade do formato com o mantenedor; não há contrato de API versionada confirmado.
+- Manter o ciclo de vida de plugins na CLI nativa. O Gateway CLI `v1.2.0-beta.9` injeta `--standalone` no encaminhamento de `plugin add`, que rejeita a flag; eventual despacho de manutenção depende de aprovação e validação multiplataforma.
+
 ## M7 — Fork visual e integração com Gateway CLI
 
 **Concluído**, com acompanhamento das futuras versões estáveis upstream.
