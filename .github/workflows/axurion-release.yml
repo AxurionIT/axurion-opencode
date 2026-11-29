@@ -1,0 +1,162 @@
+name: Axurion binary release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Stable upstream tag for a dry-run (e.g. v2.4.2); empty selects the newest 2.x release'
+        type: string
+        required: false
+      publish:
+        description: 'Publish the newest stable 2.x release (also requires AXURION_AUTO_RELEASE=1)'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '27 9 * * *'
+
+permissions: {}
+
+concurrency:
+  group: axurion-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'AxurionIT/axurion-opencode' && github.repository_id == '1476111619' &&
+      github.ref == 'refs/heads/axurion-v2' && github.event.repository.default_branch == 'axurion-v2' &&
+      (github.event_name == 'workflow_dispatch' || vars.AXURION_AUTO_RELEASE == '1')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      upstream_sha: ${{ steps.plan.outputs.upstream_sha }}
+      publish: ${{ steps.plan.outputs.publish }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: /axurion/scripts/
+          sparse-checkout-cone-mode: false
+      - name: Test release guards
+        run: python3 -B -m unittest discover -s axurion/scripts -v
+      - name: Select a stable upstream release
+        id: plan
+        run: python3 axurion/scripts/release.py plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AXURION_AUTO_RELEASE: ${{ vars.AXURION_AUTO_RELEASE }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    outputs:
+      source_sha: ${{ steps.source.outputs.source_sha }}
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
+      artifact_digest: ${{ steps.artifact.outputs.artifact-digest }}
+    env:
+      UPSTREAM_TAG: ${{ needs.plan.outputs.tag }}
+      UPSTREAM_SHA: ${{ needs.plan.outputs.upstream_sha }}
+      # Match upstream stable feature flags, optimizations and source-map settings.
+      OPENCODE_CHANNEL: latest
+      HUSKY: '0'
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /axurion/branding.patch
+            /axurion/scripts/
+          sparse-checkout-cone-mode: false
+      - name: Prepare and verify patched sources
+        id: source
+        run: python3 axurion/scripts/release.py source
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.source.outputs.bun_version }}
+      - name: Install frozen upstream dependencies
+        working-directory: upstream-source
+        run: bun install --frozen-lockfile
+      - name: Run upstream TUI and CLI unit suites
+        working-directory: upstream-source
+        env:
+          GITHUB_ACTIONS: 'false' # As in upstream check-test.yml.
+        run: |
+          git config --global user.name 'Axurion CI'
+          git config --global user.email 'actions@users.noreply.github.com'
+          bun run --cwd packages/tui test
+          bun run --cwd packages/cli test
+      - name: Build all upstream Bun CLI targets and smoke-test Linux x64
+        working-directory: upstream-source
+        env:
+          OPENCODE_VERSION: ${{ steps.source.outputs.version }}
+          BUN_COMPILE_RELEASE: bun-v${{ steps.source.outputs.bun_version }}
+          GH_TOKEN: ${{ github.token }} # Read only; Bun's compiler downloads use the GitHub API.
+        run: |
+          bun install --frozen-lockfile --os='*' --cpu='*' --libc='*'
+          export OPENCODE_MODELS_SNAPSHOT="$PWD/packages/core/src/models-dev/snapshot.txt"
+          bun run --cwd packages/cli build --skip-install
+          unset GH_TOKEN
+          export OPENCODE_DISABLE_AUTOUPDATE=1
+          bun packages/cli/script/catalog-smoke.ts packages/cli/dist/cli-linux-x64/bin/opencode
+          bun packages/cli/script/service-smoke.ts
+          test "$(packages/cli/dist/cli-linux-x64/bin/opencode --version)" = "$OPENCODE_VERSION"
+      - name: Pack allowlisted binaries and verify checksums
+        run: python3 axurion/scripts/release.py pack
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: artifact
+        with:
+          name: axurion-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: [plan, build]
+    if: >-
+      needs.plan.outputs.publish == 'true' && vars.AXURION_AUTO_RELEASE == '1' &&
+      github.repository == 'AxurionIT/axurion-opencode' && github.repository_id == '1476111619' &&
+      github.ref == 'refs/heads/axurion-v2' && github.event.repository.default_branch == 'axurion-v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    # Configure required reviewers and restrict deployments to axurion-v2 before enabling publishing.
+    environment: axurion-release
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /axurion/branding.patch
+            /axurion/scripts/release.py
+          sparse-checkout-cone-mode: false
+      - name: Verify source and artifacts, then publish a GitHub release
+        run: python3 axurion/scripts/release.py publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AXURION_AUTO_RELEASE: ${{ vars.AXURION_AUTO_RELEASE }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          UPSTREAM_TAG: ${{ needs.plan.outputs.tag }}
+          UPSTREAM_SHA: ${{ needs.plan.outputs.upstream_sha }}
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ARTIFACT_DIGEST: ${{ needs.build.outputs.artifact_digest }}

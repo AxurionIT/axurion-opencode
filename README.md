@@ -8,6 +8,87 @@
   </a>
 </p>
 <p align="center">The open source AI coding agent.</p>
+
+## Axurion OpenCode 2
+
+Este é um fork mínimo de [anomalyco/opencode](https://github.com/anomalyco/opencode),
+baseado na release estável `v2.4.2`. A única alteração no aplicativo é a marca
+Axurion na tela inicial do terminal: o **A** atravessado por um traço diagonal
+ascendente, desenhado com caracteres de bloco da TUI a partir da referência
+vetorial. A arte usa o tema do terminal e preserva as dimensões e os pontos de
+quebra do layout original. As demais telas e o comportamento do OpenCode não
+mudam. O histórico, a licença [MIT](LICENSE) e os créditos originais são
+preservados.
+
+### Testar sem substituir a instalação atual
+
+Use o Bun indicado em `package.json` e compile a partir deste fork:
+
+```sh
+bun install --frozen-lockfile
+OPENCODE_CHANNEL=latest OPENCODE_VERSION="$(bun -p 'require("./package.json").version')" \
+  bun run --cwd packages/cli build --single --skip-install
+```
+
+Execute `packages/cli/dist/cli-<plataforma>-<arquitetura>/bin/opencode`
+(`opencode.exe` no Windows) pelo caminho completo. Para um teste isolado em
+macOS ou Linux, use diretórios de dados temporários e um servidor privado:
+
+```sh
+binary="$PWD/packages/cli/dist/cli-darwin-arm64/bin/opencode" # ajuste à plataforma
+preview=$(mktemp -d)
+mkdir "$preview/project"
+HOME="$preview" XDG_CONFIG_HOME="$preview/config" XDG_DATA_HOME="$preview/data" \
+  XDG_STATE_HOME="$preview/state" XDG_CACHE_HOME="$preview/cache" \
+  OPENCODE_DISABLE_AUTOUPDATE=1 "$binary" --standalone "$preview/project"
+```
+
+Quando houver uma [release Axurion](https://github.com/AxurionIT/axurion-opencode/releases),
+baixe o arquivo correspondente à sua plataforma, confira o `SHA256SUMS` e
+extraia-o em um diretório separado, fora do `PATH`. Use `OPENCODE_DISABLE_AUTOUPDATE=1`
+para evitar que o atualizador original substitua a cópia Axurion por uma oficial.
+Atualize a cópia baixando uma nova release **deste fork**; `opencode upgrade` e
+os instaladores upstream abaixo continuam apontando para a distribuição original.
+
+### Manutenção
+
+O remoto `upstream` aponta para `https://github.com/anomalyco/opencode.git`.
+Em novos clones, configure-o com `git remote add upstream https://github.com/anomalyco/opencode.git`.
+O patch em [`axurion/branding.patch`](axurion/branding.patch) é a única
+personalização reaplicada sobre as releases estáveis da série 2. Se ele deixar
+de aplicar, revise o componente no upstream e regenere o patch com `git diff`
+a partir de uma árvore limpa da tag alvo; não force a aplicação. Gere o diff
+com `git -c diff.suppressBlankEmpty=true diff` para não gravar espaços em
+linhas de contexto vazias.
+
+O workflow [Axurion binary release](https://github.com/AxurionIT/axurion-opencode/actions/workflows/axurion-release.yml)
+seleciona releases publicadas da série `v2.X.Y` de `anomalyco/opencode`,
+ignorando pré-releases, rascunhos e outras séries. Ele fixa o commit da tag,
+aplica o patch em um checkout limpo, roda as suítes da CLI e da TUI, compila
+os binários Bun para macOS, Linux (glibc e musl) e Windows e executa testes
+de fumaça no Linux x64. Os arquivos incluem a licença MIT e `SHA256SUMS`.
+Não são publicados instaladores Desktop nem pacotes npm.
+
+- **Validar sem publicar:** em Actions, execute o workflow em `axurion-v2`
+  com `publish` desmarcado. Informe `version: v2.4.2` para testar a base inicial
+  ou deixe a versão em branco para testar a estável mais recente. Os arquivos
+  ficam disponíveis como artefatos da execução.
+- **Ativar após aprovação visual:** defina a variável de repositório
+  `AXURION_AUTO_RELEASE=1`. A execução agendada tenta publicar somente uma
+  versão mais nova. Uma execução manual com `publish` marcado também exige
+  essa variável e não aceita uma versão histórica. Restrinja o ambiente
+  `axurion-release` à branch `axurion-v2` e configure revisores se quiser
+  exigir aprovação em cada publicação.
+- **Falhas:** a release pública anterior nunca é sobrescrita. Se a falha
+  ocorrer após criar a tag `axurion-v2.X.Y` ou o rascunho, revise os logs e os
+  artefatos antes de limpar esse estado incompleto e tentar de novo. As tags
+  Axurion apontam para o commit compilado (tag upstream mais patch); a branch
+  padrão mantém o workflow de controle e não é reescrita pela automação.
+
+---
+
+## Documentação original do OpenCode
+
 <p align="center">
   <a href="https://opencode.ai/discord"><img alt="Discord" src="https://img.shields.io/discord/1391832426048651334?style=flat-square&label=discord" /></a>
   <a href="https://www.npmjs.com/package/@opencode/cli"><img alt="npm" src="https://img.shields.io/npm/v/@opencode/cli?style=flat-square" /></a>

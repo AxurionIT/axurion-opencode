@@ -1,0 +1,57 @@
+diff --git a/packages/tui/src/component/logo.tsx b/packages/tui/src/component/logo.tsx
+index 2c3abc3cb0..c2cdf73917 100644
+--- a/packages/tui/src/component/logo.tsx
++++ b/packages/tui/src/component/logo.tsx
+@@ -5,7 +5,23 @@ import { useTheme } from "../context/theme"
+ import { tint } from "../theme/color"
+ import { go, logo } from "../logo"
+
+-export function Logo() {
++// Axurion's A and rising stroke, quantized from the brand SVG to terminal cells.
++// Keep the upstream home logo's 4×3, 19×7 and 39×4 footprints.
++const axurion = {
++  compact: [" ▄  ", "▟█▟▀", "▀▘▝▘"],
++  stacked: [
++    "       ▗▙",
++    "      ▗██▙",
++    "     ▗██▜█▙   ▄▄▞▘",
++    "    ▗██▘  ▄▟█▀▀",
++    "   ▟▀  ▄██▛  ▄",
++    "   ▄█▛▀▘   ▀█▙",
++    " ▗▀▘          ▘",
++  ].map((line) => line.padEnd(19)),
++  wide: ["    ▟▙", "  ▗▟▛▜▙  ▗▄▞", " ▗█▛ ▄▄▛▀▘", "▄▛▀▀▀▘  ▀▙"].map((line) => `             ${line}`.padEnd(39)),
++}
++
++export function Logo(props: { axurion?: boolean }) {
+   const theme = useTheme()
+   const dimensions = useTerminalDimensions()
+
+@@ -51,7 +67,13 @@ export function Logo() {
+
+   return (
+     <box>
+-      {dimensions().height < 12 ? null : dimensions().width < 22 ? (
++      {dimensions().height < 12 ? null : props.axurion ? (
++        <For
++          each={dimensions().width < 22 ? axurion.compact : dimensions().width < 44 ? axurion.stacked : axurion.wide}
++        >
++          {(line) => <box flexDirection="row">{renderLine(line, theme.text.base, true)}</box>}
++        </For>
++      ) : dimensions().width < 22 ? (
+         <For each={go.right.slice(1)}>
+           {(line) => <box flexDirection="row">{renderLine(line, theme.text.base, true)}</box>}
+         </For>
+diff --git a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
+index 71e7b64339..18f5df3f1a 100644
+--- a/packages/tui/src/routes/home.tsx
++++ b/packages/tui/src/routes/home.tsx
+@@ -94,7 +94,7 @@ export function Home() {
+             setLogoWidth(this.width)
+           }}
+         >
+-          <Logo />
++          <Logo axurion />
+         </box>
+         <box height={1} flexShrink={0} />
+         <UpdateNotification width={logoWidth()} />
