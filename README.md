@@ -51,6 +51,54 @@ para evitar que o atualizador original substitua a cópia Axurion por uma oficia
 Atualize a cópia baixando uma nova release **deste fork**; `opencode upgrade` e
 os instaladores upstream abaixo continuam apontando para a distribuição original.
 
+### Plugins
+
+Use diretamente o executável Axurion para gerenciar plugins, escolhendo pacotes de fontes confiáveis. Plugins executam código e podem acessar o ambiente do processo.
+
+```sh
+axurion-opencode plugin add @upstash/context7-opencode
+axurion-opencode plugin list
+axurion-opencode plugin check @upstash/context7-opencode
+axurion-opencode plugin update @upstash/context7-opencode
+axurion-opencode plugin remove @upstash/context7-opencode
+```
+
+`add` aceita especificação npm ou Git compatível e registra o pacote na configuração global. Pacotes com entrada de servidor ou GUI usam `opencode.json(c)`; os exclusivamente TUI usam `cli.json`. `list` consulta o servidor selecionado e inclui entradas TUI locais; `--builtin` inclui plugins internos do servidor. `check` e `update` aceitam alvo opcional; sem alvo, examinam os pacotes configurados. Versões exatas e commits fixados são respeitados. `remove` usa a especificação configurada e remove a entrada global.
+
+O carregamento e a recarga são assíncronos. Uma listagem imediatamente após iniciar ou alterar a configuração pode estar vazia ou desatualizada; aguarde e confirme a ativação. O OpenCode oficial pode compartilhar o perfil XDG padrão com o fork. Se usar o binário oficial, substitua `axurion-opencode` por `opencode`, verificando qual executável e perfil estão em uso.
+
+No Gateway CLI `v1.2.0-beta.9`, o encaminhamento `axurion opencode plugin add` injeta `--standalone`, não aceito por `plugin add`. Use a CLI nativa diretamente, sem o fluxo de sessão do Gateway. `OPENCODE_DISABLE_AUTOUPDATE=1` impede a substituição do executável Axurion pelo atualizador upstream e não impede a atualização de plugins.
+
+Para descoberta, consulte o diretório público [OpenDock](https://www.opendock.net/) e revise a origem antes de instalar pela CLI. Não há integração OpenDock neste fork; um diretório não constitui revisão de segurança.
+
+A validação da release `axurion-v2.4.2` no Linux x64 cobriu o ciclo npm e a ativação de `@upstash/context7-opencode@0.2.2`. A autenticação e uma consulta real ao Context7 permanecem pendentes. macOS, Windows e Desktop não foram validados nesse ensaio; a fixture TUI local não comprova compatibilidade de plugins TUI de terceiros. Veja a matriz e os limites no [roadmap](ROADMAP.md).
+
+#### Verificação manual: Context7 e TUI
+
+Para isolar perfil e projeto em macOS ou Linux, escolha o caminho absoluto do binário Axurion e execute na mesma shell:
+
+```sh
+binary="/caminho/absoluto/para/axurion-opencode" # ajuste antes de executar
+preview="$(mktemp -d)"
+mkdir -p "$preview/project" "$preview/config" "$preview/data" "$preview/state" "$preview/cache"
+export HOME="$preview" XDG_CONFIG_HOME="$preview/config" XDG_DATA_HOME="$preview/data"
+export XDG_STATE_HOME="$preview/state" XDG_CACHE_HOME="$preview/cache"
+export OPENCODE_DISABLE_AUTOUPDATE=1
+cd "$preview/project"
+"$binary" plugin add @upstash/context7-opencode@0.2.2
+"$binary" plugin list --standalone
+"$binary" --standalone "$preview/project"
+```
+
+Use uma shell separada: os `export` acima alteram o ambiente da shell atual. O perfil isolado também não contém as credenciais de modelo habituais; configure um provedor nele para o teste de consulta. Preserve o diretório `$preview` enquanto precisar dos dados. A listagem pode estar incompleta durante o carregamento assíncrono.
+
+1. Confirme na listagem a ativação do plugin; inicie a TUI no mesmo perfil e projeto.
+2. Na TUI, abra `/mcps`, selecione `context7` e, se estiver aguardando autenticação, inicie o login e conclua OAuth no navegador. Confirme que o servidor aparece conectado; `needs_auth` não é sucesso. Não compartilhe credenciais nem registre tokens em logs. Consulte a [documentação do plugin](https://github.com/upstash/context7/tree/master/packages/opencode) para alternativas de autenticação e detalhes atuais.
+3. Em uma sessão com modelo configurado, peça documentação específica de uma biblioteca e versão e solicite explicitamente o uso do Context7. Confirme nos detalhes da sessão a resolução da biblioteca e a consulta de documentação, com resposta real; apenas listar o plugin ou conectar o MCP não demonstra uma consulta bem-sucedida.
+4. Para um plugin TUI de terceiros confiável e compatível, instale-o no perfil isolado, abra a TUI, exercite a funcionalidade anunciada, reinicie a TUI e confira novamente; remova-o e confirme que a funcionalidade desapareceu. Registre versão, plataforma, comandos e evidências, sem dados sensíveis. A listagem ou uma fixture local não substituem esse ensaio.
+
+O plugin Context7 documenta a adição de um MCP e de uma skill; configuração própria com o mesmo nome tem precedência. Isso é distinto de cadastrar diretamente um servidor em `mcp.servers` ou criar uma skill local em `.opencode/skills/`. Consulte a matriz no roadmap para os limites da validação automatizada.
+
 ### Manutenção
 
 O remoto `upstream` aponta para `https://github.com/anomalyco/opencode.git`.
