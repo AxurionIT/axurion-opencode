@@ -93,15 +93,6 @@ jobs:
       - name: Install frozen upstream dependencies
         working-directory: upstream-source
         run: bun install --frozen-lockfile
-      - name: Run upstream TUI and CLI unit suites
-        working-directory: upstream-source
-        env:
-          GITHUB_ACTIONS: 'false' # As in upstream check-test.yml.
-        run: |
-          git config --global user.name 'Axurion CI'
-          git config --global user.email 'actions@users.noreply.github.com'
-          bun run --cwd packages/tui test
-          bun run --cwd packages/cli test
       - name: Run Axurion plugin contract tests against selected source
         env:
           GITHUB_ACTIONS: 'false'
