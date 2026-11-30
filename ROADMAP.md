@@ -12,9 +12,9 @@ A avaliação de 29/11/2026 usa a release `axurion-v2.4.2` e compara amostras co
 | macOS e Windows | Não validados nesse ensaio. | Pendentes. |
 | Desktop / GUI | Release Axurion distribui apenas CLI. | Cliente Desktop compatível e plugin GUI pendentes. |
 
-A suíte `packages/cli/test/axurion-plugin-cycle.test.ts` exercita registry npm em loopback e Git local, incluindo `list`, `check`, atualização de `@latest` e de branch Git, remoção e versão exata que permanece fixada. `plugin-config-lifecycle.test.ts` verifica preservação de comentários e chaves JSONC. O CI e o gate de release incluem essas suítes, mas sua execução no GitHub ainda não foi verificada.
+A suíte `packages/cli/test/axurion-plugin-cycle.test.ts` exercita registry npm em loopback e Git local, incluindo `list`, `check`, atualização de `@latest` e de branch Git, remoção e versão exata que permanece fixada. `plugin-config-lifecycle.test.ts` verifica preservação de comentários e chaves JSONC. O gate de release executa ambos contra a fonte reconstruída quando há build; `check-test` está desabilitado neste repositório. A execução remota desse gate para uma nova release ainda não foi verificada.
 
-O ensaio headless com fixture que registra skill e MCP passou uma vez, mas falhou em repetição com MCP em `pending`; a causa não foi isolada. Foi excluído do gate para evitar intermitência. Portanto, ativação conjunta de skill/MCP e recarga após add/remove no mesmo processo continuam **não validadas automaticamente**. Isso não substitui a validação manual de OAuth, consulta real ao Context7 ou renderização TUI.
+A suíte MCP do core cobre conexão, remoção, reconexão e recarga do serviço, eventos e exposição de skills anunciadas por um servidor MCP. Ela não demonstra, por si só, o ciclo completo de um plugin externo instalado que registra skill e MCP e é removido e readicionado no mesmo processo. OAuth, consulta real ao Context7 e renderização TUI de terceiros também exigem validação própria.
 
 Passos manuais para autenticação, consulta real e TUI estão no [README](README.md#verificação-manual-context7-e-tui). Registre resultados por plataforma e versão somente após executar e verificar os ensaios.
 

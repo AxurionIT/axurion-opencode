@@ -97,7 +97,7 @@ Use uma shell separada: os `export` acima alteram o ambiente da shell atual. O p
 3. Em uma sessão com modelo configurado, peça documentação específica de uma biblioteca e versão e solicite explicitamente o uso do Context7. Confirme nos detalhes da sessão a resolução da biblioteca e a consulta de documentação, com resposta real; apenas listar o plugin ou conectar o MCP não demonstra uma consulta bem-sucedida.
 4. Para um plugin TUI de terceiros confiável e compatível, instale-o no perfil isolado, abra a TUI, exercite a funcionalidade anunciada, reinicie a TUI e confira novamente; remova-o e confirme que a funcionalidade desapareceu. Registre versão, plataforma, comandos e evidências, sem dados sensíveis. A listagem ou uma fixture local não substituem esse ensaio.
 
-O plugin Context7 documenta a adição de um MCP e de uma skill; configuração própria com o mesmo nome tem precedência. Isso é distinto de cadastrar diretamente um servidor em `mcp.servers` ou criar uma skill local em `.opencode/skills/`. Consulte a matriz no roadmap para os limites da validação automatizada.
+O plugin Context7 documenta a adição de um MCP e de uma skill; configuração própria com o mesmo nome tem precedência. A suíte MCP do core cobre ciclo de conexão e skills anunciadas por servidores MCP, sem validar por si só o ciclo completo de instalação e recarga de um plugin externo. Consulte a matriz no roadmap para os limites da validação automatizada.
 
 ### Manutenção
 
