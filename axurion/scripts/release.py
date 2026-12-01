@@ -334,8 +334,9 @@ def publish():
         fork_url = f"https://github.com/{FORK}.git"
         ref = f"refs/tags/{release_tag}"
         require(not git("ls-remote", "--refs", fork_url, ref, cwd=source_repo), "Release tag already exists; never overwrite it")
-        git("-c", "credential.helper=", "-c", "credential.https://github.com.helper=!gh auth git-credential",
-            "-c", "core.hooksPath=/dev/null", "push", "--porcelain", fork_url, f"{expected_source}:{ref}", cwd=source_repo)
+        run("git", "-c", "credential.helper=", "-c", "credential.https://github.com.helper=!gh auth git-credential",
+            "-c", "core.hooksPath=/dev/null", "push", "--porcelain", fork_url, f"{expected_source}:{ref}",
+            cwd=source_repo, capture=False)
         require(git("ls-remote", "--refs", fork_url, ref, cwd=source_repo).decode().strip()
                 == f"{expected_source}\t{ref}", "Remote tag does not point to the built commit")
         release_notes = (
