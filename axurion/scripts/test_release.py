@@ -36,6 +36,47 @@ class ReleaseTest(unittest.TestCase):
                                      "INPUT_VERSION": "v2.4.2"}, clear=True), self.assertRaises(ValueError):
             release.publish_requested("workflow_dispatch")
 
+    def test_publish_resumes_matching_tag_and_uses_release_token(self):
+        sha = "a" * 40
+        ref = "refs/tags/axurion-v2.4.3"
+        calls = []
+
+        def run(*args, **kwargs):
+            calls.append((args, kwargs))
+            if args[:3] == ("gh", "release", "view"):
+                return b'{"databaseId": 123, "isDraft": true}'
+            return b""
+
+        def api(endpoint, *args):
+            if "/releases?" in endpoint or "/assets?" in endpoint:
+                return []
+            return {"object": {"sha": sha}}
+
+        env = {"SOURCE_SHA": sha, "AXURION_RELEASE_TOKEN": "dedicated", "GH_TOKEN": "actions"}
+        with patch.dict(os.environ, env, clear=True), patch.object(release, "context", return_value=("schedule", sha)), \
+             patch.object(release, "publish_requested", return_value=True), \
+             patch.object(release, "source_inputs", return_value=("v2.4.3", sha)), \
+             patch.object(release, "download_artifact", side_effect=lambda work, assets, control: assets.mkdir()), \
+             patch.object(release, "pinned_patch"), patch.object(release, "build_source", return_value=sha), \
+             patch.object(release, "current_branch"), patch.object(release, "releases", side_effect=[["v2.4.3"], []]), \
+             patch.object(release, "upstream_sha", return_value=sha), patch.object(release, "api", side_effect=api), \
+             patch.object(release, "git", return_value=f"{sha}\t{ref}\n".encode()), patch.object(release, "run", side_effect=run):
+            release.publish()
+        writes = [(args, kwargs) for args, kwargs in calls if args[:2] == ("gh", "release") and args[2] in {"create", "upload", "edit"}]
+        self.assertEqual(len(writes), 3)
+        self.assertTrue(all(kwargs.get("env", {}).get("GH_TOKEN") == "dedicated" for _, kwargs in writes))
+        self.assertFalse(any(args and args[0] == "git" for args, _ in calls))
+        with patch.dict(os.environ, env, clear=True), patch.object(release, "context", return_value=("schedule", sha)), \
+             patch.object(release, "publish_requested", return_value=True), \
+             patch.object(release, "source_inputs", return_value=("v2.4.3", sha)), \
+             patch.object(release, "download_artifact", side_effect=lambda work, assets, control: assets.mkdir()), \
+             patch.object(release, "pinned_patch"), patch.object(release, "build_source", return_value=sha), \
+             patch.object(release, "current_branch"), patch.object(release, "releases", side_effect=[["v2.4.3"], []]), \
+             patch.object(release, "upstream_sha", return_value=sha), patch.object(release, "api", side_effect=api), \
+             patch.object(release, "git", return_value=f"{'b' * 40}\t{ref}\n".encode()), \
+             self.assertRaisesRegex(ValueError, "different commit"):
+            release.publish()
+
     def test_patch_is_strict_and_scope_is_exact(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

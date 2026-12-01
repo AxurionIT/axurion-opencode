@@ -334,10 +334,13 @@ def publish():
             "A matching GitHub release already exists, including drafts; review it before retrying")
         fork_url = f"https://github.com/{FORK}.git"
         ref = f"refs/tags/{release_tag}"
-        require(not git("ls-remote", "--refs", fork_url, ref, cwd=source_repo), "Release tag already exists; never overwrite it")
-        run("git", "-c", "credential.helper=", "-c", "credential.https://github.com.helper=!gh auth git-credential",
-            "-c", "core.hooksPath=/dev/null", "push", "--porcelain", fork_url, f"{expected_source}:{ref}",
-            cwd=source_repo, env={**os.environ, "GH_TOKEN": os.environ["AXURION_RELEASE_TOKEN"]}, capture=False)
+        existing = git("ls-remote", "--refs", fork_url, ref, cwd=source_repo).decode().strip()
+        require(not existing or existing == f"{expected_source}\t{ref}", "Release tag points to a different commit; never overwrite it")
+        release_env = {**os.environ, "GH_TOKEN": os.environ["AXURION_RELEASE_TOKEN"]}
+        if not existing:
+            run("git", "-c", "credential.helper=", "-c", "credential.https://github.com.helper=!gh auth git-credential",
+                "-c", "core.hooksPath=/dev/null", "push", "--porcelain", fork_url, f"{expected_source}:{ref}",
+                cwd=source_repo, env=release_env, capture=False)
         require(git("ls-remote", "--refs", fork_url, ref, cwd=source_repo).decode().strip()
                 == f"{expected_source}\t{ref}", "Remote tag does not point to the built commit")
         release_notes = (
@@ -350,9 +353,9 @@ def publish():
         )
         gh_release = ("gh", "release")
         run(*gh_release, "create", release_tag, "--repo", FORK, "--draft", "--verify-tag", "--latest=false",
-            "--target", expected_source, "--title", f"Axurion OpenCode {tag}", "--notes", release_notes, capture=False)
+            "--target", expected_source, "--title", f"Axurion OpenCode {tag}", "--notes", release_notes, env=release_env, capture=False)
         run(*gh_release, "upload", release_tag, *(str(p) for p in sorted(assets.iterdir())),
-            "--repo", FORK, capture=False)
+            "--repo", FORK, env=release_env, capture=False)
         release = json.loads(run(*gh_release, "view", release_tag, "--repo", FORK, "--json", "databaseId,isDraft"))
         release_id = str(release["databaseId"])
         require(release["isDraft"] and re.fullmatch(r"[1-9][0-9]{0,19}", release_id), "Expected a draft release")
@@ -364,7 +367,7 @@ def publish():
         current_branch(control)
         require(api(f"repos/{FORK}/git/ref/tags/{release_tag}")["object"]["sha"] == expected_source,
                 "Release tag moved before publishing")
-        run(*gh_release, "edit", release_tag, "--repo", FORK, "--draft=false", "--latest", capture=False)
+        run(*gh_release, "edit", release_tag, "--repo", FORK, "--draft=false", "--latest", env=release_env, capture=False)
 
 
 if __name__ == "__main__":
