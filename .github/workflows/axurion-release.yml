@@ -186,6 +186,7 @@ jobs:
         run: python3 axurion/scripts/release.py publish
         env:
           GH_TOKEN: ${{ github.token }}
+          AXURION_RELEASE_TOKEN: ${{ secrets.AXURION_RELEASE_TOKEN }}
           AXURION_AUTO_RELEASE: ${{ vars.AXURION_AUTO_RELEASE }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PUBLISH: ${{ inputs.publish }}

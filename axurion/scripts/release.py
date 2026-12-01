@@ -310,6 +310,7 @@ def download_artifact(work, destination, control):
 def publish():
     event, control = context()
     require(publish_requested(event), "Dry-run cannot publish")
+    require(os.environ.get("AXURION_RELEASE_TOKEN"), "Configure the axurion-release environment secret AXURION_RELEASE_TOKEN")
     tag, upstream = source_inputs()
     expected_source = os.environ["SOURCE_SHA"]
     require(SHA.fullmatch(expected_source), "Invalid built source SHA")
@@ -336,7 +337,7 @@ def publish():
         require(not git("ls-remote", "--refs", fork_url, ref, cwd=source_repo), "Release tag already exists; never overwrite it")
         run("git", "-c", "credential.helper=", "-c", "credential.https://github.com.helper=!gh auth git-credential",
             "-c", "core.hooksPath=/dev/null", "push", "--porcelain", fork_url, f"{expected_source}:{ref}",
-            cwd=source_repo, capture=False)
+            cwd=source_repo, env={**os.environ, "GH_TOKEN": os.environ["AXURION_RELEASE_TOKEN"]}, capture=False)
         require(git("ls-remote", "--refs", fork_url, ref, cwd=source_repo).decode().strip()
                 == f"{expected_source}\t{ref}", "Remote tag does not point to the built commit")
         release_notes = (
