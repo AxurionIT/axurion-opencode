@@ -97,7 +97,7 @@ export function Home() {
             setLogoWidth(this.width)
           }}
         >
-          <Logo />
+          <Logo axurion />
         </box>
         <box height={1} flexShrink={0} />
         <UpdateNotification width={logoWidth()} />
