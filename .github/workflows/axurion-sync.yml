@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: write
       contents: write
       pull-requests: write
     steps:
@@ -47,10 +48,11 @@ jobs:
           GIT_INDEX_FILE="$RUNNER_TEMP/upstream-index" git read-tree "$upstream"
           GIT_INDEX_FILE="$RUNNER_TEMP/upstream-index" git apply --cached --check --whitespace=error-all axurion/branding.patch
           git push origin HEAD:refs/heads/automation-sync-upstream --force-with-lease
+          gh workflow run axurion-sync-check.yml --repo "$GITHUB_REPOSITORY" --ref automation-sync-upstream
           if gh pr view automation-sync-upstream --repo "$GITHUB_REPOSITORY" --json number >/dev/null 2>&1; then
             echo 'Updated existing sync PR.'
             exit 0
           fi
           gh pr create --repo "$GITHUB_REPOSITORY" --base axurion-v2 --head automation-sync-upstream \
             --title 'chore: sync upstream dev' \
-            --body 'Review the upstream merge, branding patch compatibility, and release workflow before merging. PRs created with GITHUB_TOKEN do not automatically start pull request workflows; run the required checks separately.'
+            --body 'Review the upstream merge, branding patch compatibility, and release workflow before merging. The explicitly dispatched Axurion sync validation runs on the sync branch; check its Actions result for this commit before merging.'
