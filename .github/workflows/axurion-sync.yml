@@ -1,0 +1,58 @@
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: '17 8 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: axurion-sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'AxurionIT/axurion-opencode' && github.event.repository.default_branch == 'axurion-v2' && github.ref == 'refs/heads/axurion-v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: axurion-v2
+          fetch-depth: 0
+      - name: Merge upstream and open a review PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags https://github.com/anomalyco/opencode.git refs/heads/dev
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo 'Already up to date.'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          upstream=$(git rev-parse FETCH_HEAD)
+          git fetch origin refs/heads/automation-sync-upstream:refs/remotes/origin/automation-sync-upstream || true
+          git switch -c automation-sync-upstream
+          if ! git merge --no-edit "$upstream"; then
+            echo '::error::Upstream merge has conflicts. Resolve them manually in a separate branch.'
+            exit 1
+          fi
+          # A clean merge is not enough: releases apply this patch to upstream sources.
+          git apply --reverse --check axurion/branding.patch
+          GIT_INDEX_FILE="$RUNNER_TEMP/upstream-index" git read-tree "$upstream"
+          GIT_INDEX_FILE="$RUNNER_TEMP/upstream-index" git apply --cached --check --whitespace=error-all axurion/branding.patch
+          git push origin HEAD:refs/heads/automation-sync-upstream --force-with-lease
+          gh workflow run axurion-sync-check.yml --repo "$GITHUB_REPOSITORY" --ref automation-sync-upstream
+          if gh pr view automation-sync-upstream --repo "$GITHUB_REPOSITORY" --json number >/dev/null 2>&1; then
+            echo 'Updated existing sync PR.'
+            exit 0
+          fi
+          gh pr create --repo "$GITHUB_REPOSITORY" --base axurion-v2 --head automation-sync-upstream \
+            --title 'chore: sync upstream dev' \
+            --body 'Review the upstream merge, branding patch compatibility, and release workflow before merging. The explicitly dispatched Axurion sync validation runs on the sync branch; check its Actions result for this commit before merging.'

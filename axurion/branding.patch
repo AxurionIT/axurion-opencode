@@ -5,7 +5,7 @@ index 2c3abc3cb0..1229dde98a 100644
 @@ -5,7 +5,66 @@ import { useTheme } from "../context/theme"
  import { tint } from "../theme/color"
  import { go, logo } from "../logo"
-
+ 
 -export function Logo() {
 +// Braille art generated from the Axurion SVG. Change 44 to 36 to prefer the smaller mark.
 +const axurionPreferredWidth: number = 44
@@ -69,9 +69,9 @@ index 2c3abc3cb0..1229dde98a 100644
 +export function Logo(props: { axurion?: boolean }) {
    const theme = useTheme()
    const dimensions = useTerminalDimensions()
-
+ 
 @@ -51,7 +110,22 @@ export function Logo() {
-
+ 
    return (
      <box>
 -      {dimensions().height < 12 ? null : dimensions().width < 22 ? (
@@ -95,7 +95,7 @@ index 2c3abc3cb0..1229dde98a 100644
            {(line) => <box flexDirection="row">{renderLine(line, theme.text.base, true)}</box>}
          </For>
 diff --git a/packages/tui/src/context/theme.tsx b/packages/tui/src/context/theme.tsx
-index 97acd21853..18a95a5594 100644
+index ab12caba71..9a5400db6f 100644
 --- a/packages/tui/src/context/theme.tsx
 +++ b/packages/tui/src/context/theme.tsx
 @@ -121,7 +121,7 @@ type ThemeContextValue = {
@@ -139,10 +139,10 @@ index bec598f691..950f8e21d5 100644
      return mode === "light" ? RUN_THEME_FALLBACK_LIGHT : RUN_THEME_FALLBACK
    }
 diff --git a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
-index 71e7b64339..18f5df3f1a 100644
+index 74389ff330..0d0efcf512 100644
 --- a/packages/tui/src/routes/home.tsx
 +++ b/packages/tui/src/routes/home.tsx
-@@ -94,7 +94,7 @@ export function Home() {
+@@ -97,7 +97,7 @@ export function Home() {
              setLogoWidth(this.width)
            }}
          >
@@ -164,7 +164,7 @@ index 95b9a22385..5fb356b6b7 100644
  import { emptyThemeSource, tmpdir } from "../fixture/fixture"
  import { TestTuiContexts } from "../fixture/tui-environment"
  import { createTuiResolvedConfig } from "../fixture/tui-runtime"
-
+ 
 +test("defaults to vercel without saving a preference and keeps explicit selection", async () => {
 +  await using temporary = await tmpdir()
 +  let settings: Info = {}
@@ -211,14 +211,14 @@ index 95b9a22385..5fb356b6b7 100644
 @@ -111,7 +151,7 @@ test("names the new theme opencode and the previous one opencode-classic", async
    }
  })
-
+ 
 -test("removing theme or theme.name from config reverts to opencode", async () => {
 +test("removing theme or theme.name from config reverts to vercel", async () => {
    await using temporary = await tmpdir()
    let settings: Info = { theme: { name: "gruvbox", mode: "light" } }
    let config!: ReturnType<typeof useConfig>
 @@ -149,34 +189,34 @@ test("removing theme or theme.name from config reverts to opencode", async () =>
-
+ 
    try {
      await app.renderOnce()
 -    const opencodeLight = resolveThemeDocument(getOpenCodeTheme(), "light").background.base
@@ -227,7 +227,7 @@ index 95b9a22385..5fb356b6b7 100644
      expect(themes.mode()).toBe("light")
 -    expect(theme.background.base.equals(opencodeLight)).toBeFalse()
 +    expect(theme.background.base.equals(vercelLight)).toBeFalse()
-
+ 
 -    // Removing theme.name reverts to opencode while preserving pinned mode.
 +    // Removing theme.name reverts to vercel while preserving pinned mode.
      await config.update((draft) => {
@@ -239,7 +239,7 @@ index 95b9a22385..5fb356b6b7 100644
      expect(themes.mode()).toBe("light")
 -    expect(theme.background.base.equals(opencodeLight)).toBeTrue()
 +    expect(theme.background.base.equals(vercelLight)).toBeTrue()
-
+ 
 -    // Re-applying a theme and removing the entire theme block also reverts to opencode.
 +    // Re-applying a theme and removing the entire theme block also reverts to vercel.
      await config.update((draft) => {
@@ -249,7 +249,7 @@ index 95b9a22385..5fb356b6b7 100644
      expect(themes.selected).toBe("gruvbox")
 -    expect(theme.background.base.equals(opencodeLight)).toBeFalse()
 +    expect(theme.background.base.equals(vercelLight)).toBeFalse()
-
+ 
      await config.update((draft) => {
        delete draft.theme
      })
@@ -276,7 +276,7 @@ index 5a4bbc7e1f..a4585a1972 100644
      try {
 @@ -355,7 +355,7 @@ test("uses refreshed background brightness rather than stale mode or ANSI slot z
  })
-
+ 
  test.each(["light", "dark"] as const)("follows physical %s mode over opposite configuration", async (mode) => {
 -  const expected = resolveThemeDocument(getOpenCodeTheme(), mode)
 +  const expected = resolveThemeDocument(parseTheme(DEFAULT_THEMES.vercel), mode)
